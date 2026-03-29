@@ -1,28 +1,36 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, type KeyboardEventHandler } from "react";
 import type { Locale } from "../i18n/ui";
 import { useI18n } from "../i18n/useI18n";
-import { getDeviceKind } from "../utils/device";
+import {
+	animateRalofBubbleText,
+	type RalofBubbleTextAnimationController,
+} from "../utils/animateRalofBubbleText";
 import {
 	ralofBubbleTracker,
 	type ScreenAnchorState,
 } from "../utils/ralofBubbleTracker";
+import { useRalofTalk } from "./hooks/useRalofTalk";
 
 interface RpgChatProps {
 	locale?: Locale;
 }
 
 const RpgChat = ({ locale }: RpgChatProps) => {
-	const [action, setAction] = useState<"asking" | "answering">("answering");
 	const bubbleRef = useRef<HTMLDivElement | null>(null);
-	const deviceType = getDeviceKind();
+	const dialogueTextRef = useRef<HTMLSpanElement | null>(null);
+	const textAnimationRef = useRef<RalofBubbleTextAnimationController | null>(
+		null,
+	);
 	const { t } = useI18n({ locale });
+	const { node, phase, onAnswerFinished, selectOption, resetConversation } =
+		useRalofTalk(t);
 
 	useEffect(() => {
 		const clamp = (value: number, min: number, max: number) => {
 			return Math.min(Math.max(value, min), max);
 		};
 
-    const applyBubblePosition = (state: ScreenAnchorState) => {
+		const applyBubblePosition = (state: ScreenAnchorState) => {
 			const element = bubbleRef.current;
 			if (!element) {
 				return;
@@ -49,60 +57,115 @@ const RpgChat = ({ locale }: RpgChatProps) => {
 				margin + bubbleHeight,
 				viewportHeight - margin,
 			);
-			// console.log("clampedX", clampedX, "clampedY", clampedY);
-			element.style.transform = `translate(${clampedX}px, ${clampedY}px) translate(-50%, 30%)`;
-			element.style.opacity = state.visible ? "1" : "1";
+			element.style.transform = `translate(${clampedX}px, ${clampedY}px) translate(-50%, -100%)`;
+			element.style.opacity = state.visible ? "1" : "0";
 		};
 
+		applyBubblePosition(ralofBubbleTracker.getState());
 		return ralofBubbleTracker.subscribe(applyBubblePosition);
 	}, []);
 
-	const switchStatusClick = () => {
-		if (action === "asking") {
-			return setAction("answering");
-		} else {
-			return setAction("asking");
+	useEffect(() => {
+		if (phase !== "answering") {
+			return;
 		}
-	};
-	const switchStatusKeyboard = (e: KeyboardEvent<HTMLDivElement>) => {
-		if (e.key === "Enter") {
-			switchStatusClick();
+
+		const dialogueElement = dialogueTextRef.current;
+		if (!dialogueElement) {
+			return;
 		}
-	};
+
+		const animation = animateRalofBubbleText(dialogueElement, node.text, {
+			onComplete: onAnswerFinished,
+		});
+		textAnimationRef.current = animation;
+
+		return () => {
+			animation.cancel();
+			if (textAnimationRef.current === animation) {
+				textAnimationRef.current = null;
+			}
+		};
+	}, [node.text, onAnswerFinished, phase]);
+
+	useEffect(() => {
+		if (phase !== "answering") {
+			return;
+		}
+
+		const onKeyDown = (event: KeyboardEvent) => {
+			if (event.key !== "Enter") {
+				return;
+			}
+
+			textAnimationRef.current?.complete();
+		};
+
+		window.addEventListener("keydown", onKeyDown);
+		return () => {
+			window.removeEventListener("keydown", onKeyDown);
+		};
+	}, [phase]);
+
+	const skipCurrentAnswer = () => {
+		if (phase !== "answering") {
+			return;
+		}
+
+		textAnimationRef.current?.complete();
+  };
+  const skipWithKeyboard = (event: KeyboardEvent) => {
+    if (event.key === "Enter") {
+      skipCurrentAnswer();
+    }
+  }
+
 	return (
-		<section className="h-screen w-full bg-transparent  ">
-			<div
-				role="application"
-				onClick={switchStatusClick}
-				onKeyDown={switchStatusKeyboard}
-				className="w-full h-full flex flex-col justify-end items-center"
-			>
-				{action === "answering" && (
-					<div
-						ref={bubbleRef}
-						className="absolute left-0 top-0 z-20 max-w-50 md:max-w-125 text-xs md:text-sm text-shadow-2xs mx-1 md:mx-10 rounded-lg border border-white/20 bg-black/40 p-2 md:p-4 text-white backdrop-blur-sm my-1 md:my-8 pointer-events-none transition-[transform,opacity] duration-120 ease-linear"
-						style={{ willChange: "transform, opacity", opacity: 0 }}
-					>
-						<p>
-							<strong className="text-red-400 mr-2">
-								{t("rpg.intro.speaker")}:
-							</strong>
-							{t("rpg.intro.text")}
-						</p>
-						{/*<ul className="mt-3 space-y-2">
-  						{introOptions.map((option) => (
-  							<li key={option.id} className="text-sm text-white/85">
-  								- {option.label}
-  							</li>
-  						))}
-  					</ul>*/}
-						{/*<span className="text-gray-400 animate-pulse font-bold text-xs block w-full text-center my-1">
-							{deviceType === "mobile-touch"
-								? t("rpg.mobileHint")
-								: t("rpg.desktopHint")}
-						</span>*/}
-					</div>
-				)}
+		<section
+			className="h-screen w-full bg-transparent"
+
+		>
+			<div role="application" onClick={skipCurrentAnswer} onKeyDown={skipWithKeyboard} className="w-full h-full flex flex-col justify-end items-end">
+				<div
+					ref={bubbleRef}
+					className="absolute left-0 top-0 z-20 max-w-50 md:max-w-125 text-xs md:text-sm text-shadow-2xs mx-1 md:mx-10 rounded-lg border border-white/20 bg-black/40 p-2 md:p-4 text-white backdrop-blur-sm my-1 md:my-8 pointer-events-none transition-[transform,opacity] duration-120 ease-linear"
+					style={{ willChange: "transform, opacity", opacity: 0 }}
+				>
+					<p className="pointer-events-auto" >
+						<strong className="text-red-400 mr-2">{node.speaker}:</strong>
+						<span ref={dialogueTextRef}></span>
+					</p>
+
+        </div>
+					{phase === "idle" && (
+            <div
+   					className="z-20 w-50 md:w-125 text-xs md:text-sm text-shadow-2xs mx-1 md:mx-10 rounded-lg border border-white/20 bg-black/40 p-2 md:p-4 text-white backdrop-blur-sm my-1 md:my-8 pointer-events-none transition-[transform,opacity] duration-120 ease-linear"
+            >
+    						<div className="mt-3 flex flex-col gap-2 pointer-events-auto">
+   							{node.options.map((option) => (
+    								<button
+   									key={option.id}
+   									type="button"
+   									onClick={() => selectOption(option.id)}
+   									className="rounded-md border border-white/15 bg-white/6 px-3 py-2 text-left text-white/95 hover:bg-white/14 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+    								>
+   									{option.label}
+    								</button>
+   							))}
+
+   							{node.options.length === 0 && (
+    								<button
+   									type="button"
+   									onClick={resetConversation}
+   									className="rounded-md border border-white/15 bg-white/6 px-3 py-2 text-left text-white/95 hover:bg-white/14 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white/80"
+    								>
+   									{t("rpg.restart")}
+    								</button>
+   							)}
+    						</div>
+
+    				</div>
+					)}
 			</div>
 		</section>
 	);

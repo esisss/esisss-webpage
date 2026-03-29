@@ -21,8 +21,9 @@
 	"contact.text": "If you are interested in collaborating, have a job opportunity, or just want to say hi, feel free to reach out. I'm open to new adventures and always happy to connect with other professionals in tech.",
 	"contact.button": "Contact me",
 	"rpg": {
-	  "mobileHint": "Tap to continue",
+		"mobileHint": "Tap to continue",
 		"desktopHint": "Press enter or click anywhere to continue",
+		"restart": "Start again",
 		"intro": {
 			"speaker": "Ralof",
 			"text": "Eh... another traveler in these dark waters. Welcome, welcome. Forgive me if I keep glancing back... I had a small disagreement with the fort's guards. Nothing serious. Fortunately, they don't know how to swim. What brings you to these forgotten lands?",
