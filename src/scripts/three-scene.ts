@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
+import { ralofBubbleTracker } from "../utils/ralofBubbleTracker";
+import { worldToScreen } from "../utils/worldToScreen";
 import { initPointer, resetParallax, updateParallax } from "./parallax/pointer";
 import { setupComposer } from "./postprocessing/setupComposer";
 import { createAtmosphere } from "./scene/createAtmosphere";
@@ -312,6 +314,8 @@ if (canvas) {
 	const maxFrameDelta = 1 / 30;
 	let isDocumentVisible = !document.hidden;
 	let boatController: Awaited<ReturnType<typeof createBoat>> | null = null;
+	let ralofBubbleAnchor: THREE.Object3D | null = null;
+	const bubbleTempProjected = new THREE.Vector3();
 
 	const handleVisibilityChange = () => {
 		isDocumentVisible = !document.hidden;
@@ -323,6 +327,55 @@ if (canvas) {
 	};
 
 	document.addEventListener("visibilitychange", handleVisibilityChange);
+
+	const resetRalofBubbleTracker = () => {
+		ralofBubbleTracker.update({
+			x: 0,
+			y: 0,
+			visible: false,
+			initialized: false,
+		});
+	};
+
+	const updateRalofBubble = () => {
+		if (!ralofBubbleAnchor) {
+			resetRalofBubbleTracker();
+			return;
+		}
+
+		const width = renderer.domElement.clientWidth;
+		const height = renderer.domElement.clientHeight;
+
+		if (width <= 0 || height <= 0) {
+			resetRalofBubbleTracker();
+			return;
+		}
+
+		ralofBubbleAnchor.updateWorldMatrix(true, false);
+		camera.updateWorldMatrix(true, false);
+
+		const projected = worldToScreen(
+			ralofBubbleAnchor,
+			camera,
+			width,
+			height,
+			bubbleTempProjected,
+		);
+
+		ralofBubbleTracker.update({
+			x: projected.x,
+			y: projected.y,
+			visible: projected.visible,
+			initialized: true,
+		});
+	};
+
+	const handlePageHide = () => {
+		resetRalofBubbleTracker();
+		ralofBubbleTracker.destroy();
+	};
+
+	window.addEventListener("pagehide", handlePageHide);
 
 	// 7. Load async assets while rendering stays active
 	async function init() {
@@ -368,14 +421,21 @@ if (canvas) {
 			atmosphere.setWarmLight(boatController.fireLight);
 
 			if (passengerResult.status === "fulfilled") {
-				boatController.boatGroup.add(passengerResult.value);
+				const passenger = passengerResult.value;
+				boatController.boatGroup.add(passenger);
+				ralofBubbleAnchor =
+					passenger.getObjectByName("ralof-bubble-anchor") ?? null;
 			} else {
+				ralofBubbleAnchor = null;
+				resetRalofBubbleTracker();
 				console.error(
 					"Failed to load boat passenger asset:",
 					passengerResult.reason,
 				);
 			}
 		} else {
+			ralofBubbleAnchor = null;
+			resetRalofBubbleTracker();
 			console.error("Failed to load boat asset:", boatResult.reason);
 		}
 
@@ -413,6 +473,8 @@ if (canvas) {
 		if (boatController) {
 			boatController.update();
 		}
+
+		updateRalofBubble();
 
 		composer.render(delta);
 	}

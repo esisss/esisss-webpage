@@ -21,3 +21,7 @@ type UnionToIntersection<T> = (
 export type TranslationDictionary = UnionToIntersection<
 	(typeof ui)[keyof typeof ui]
 >;
+
+export function isLocale(value: string): value is Locale {
+	return value in ui;
+}

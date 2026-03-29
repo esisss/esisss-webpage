@@ -21,6 +21,8 @@
 	"contact.text": "Si estás interesado en colaborar, tienes una oportunidad laboral o simplemente quieres saludar, no dudes en contactarme. Estoy abierto a nuevas aventuras y siempre dispuesto a conectar con otros profesionales del mundo tech.",
 	"contact.button": "Contáctame",
 	"rpg": {
+    "mobileHint": "Toca la pantalla para continuar",
+    "desktopHint": "Presiona enter o haz clic en cualquier parte para continuar",
 		"intro": {
 			"speaker": "Ralof",
 			"text": "Eh... otro viajero en estas aguas oscuras. Bienvenido, bienvenido. Perdona si miro hacia atrás de vez en cuando... tuve un pequeño inconveniente con los guardias del fuerte. Nada grave. Afortunadamente no saben nadar. ¿Qué te trae a estas tierras olvidadas?",

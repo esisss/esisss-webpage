@@ -52,5 +52,14 @@ export async function createBoatPassenger(
 		}
 	});
 
+	const finalBounds = new THREE.Box3().setFromObject(passenger);
+	const headOffsetY = finalBounds.max.y - passenger.position.y -5.2;
+
+	// Invisible anchor used by React HUD bubble tracking.
+	const ralofBubbleAnchor = new THREE.Object3D();
+	ralofBubbleAnchor.name = "ralof-bubble-anchor";
+	ralofBubbleAnchor.position.set(0, headOffsetY, 0);
+	passenger.add(ralofBubbleAnchor);
+
 	return passenger;
 }
