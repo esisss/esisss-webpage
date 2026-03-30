@@ -6,7 +6,9 @@ import SkillsSection from "../../components/SkillsSection.astro";
 import CareerSection from "../../components/CareerSection.astro";
 import ContactSection from "../../components/ContactSection.astro";
 import SiteHeader from "../../components/SiteHeader.astro";
+import { PortfolioFlipCard } from "../../components/PortfolioFlipCard";
 import RpgChat from "../../components/RpgChat";
+import portrait from "../../assets/images/portrait.jpeg?url";
 import "../../styles/globals.css";
 import type { GetStaticPaths } from "astro";
 import { createI18n } from "../../i18n/utils";
@@ -20,7 +22,8 @@ export const getStaticPaths = (() => {
 }) satisfies GetStaticPaths;
 const { lang } = Astro.params;
 const locale = isLocale(lang ?? "") ? lang : defaultLocale;
-const { t } = createI18n(locale);
+const { t } = createI18n(locale as Locale);
+
 ---
 
 <Layout>
@@ -38,7 +41,7 @@ const { t } = createI18n(locale);
                 <div class="h-2.5 overflow-hidden rounded-full border border-white/20 bg-slate-900/80">
                     <div
                         id="scene-loader-bar"
-                        class="h-full w-0 rounded-full bg-gradient-to-r from-slate-400 via-slate-200 to-slate-500"
+                        class="h-full w-0 rounded-full bg-linear-to-r from-slate-400 via-slate-200 to-slate-500"
                     ></div>
                 </div>
             </div>
@@ -51,11 +54,18 @@ const { t } = createI18n(locale);
 
         <main class="relative z-10 w-full">
 
-        <RpgChat client:only="react" />
-        <AboutSection t={t} />
-        <SkillsSection t={t}/>
-        <CareerSection t={t}/>
-        <ContactSection t={t}/>
+		<RpgChat client:only="react" />
+		<div class="grid grid-cols-4">
+			<div class="hidden md:col-start-1 md:col-end-3 md:block h-[250vh]">
+				<PortfolioFlipCard client:only="react" portrait={portrait} />
+			</div>
+			<div class="col-start-1 col-end-5 md:col-start-3 md:col-end-5">
+                <AboutSection t={t} />
+                <SkillsSection t={t}/>
+                <CareerSection t={t}/>
+                <ContactSection t={t}/>
+            </div>
+        </div>
         </main>
     </div>
 
