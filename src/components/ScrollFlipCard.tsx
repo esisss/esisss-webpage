@@ -321,6 +321,7 @@ export function ScrollFlipCard({
 			1,
 		);
 		const centerY = scrollY.get() + window.innerHeight / 2;
+		const clamp01 = (value: number) => Math.min(Math.max(value, 0), 1);
 
 		for (const rule of resolvedHoldRules) {
 			const startBoundary = rule.startTop;
@@ -336,30 +337,33 @@ export function ScrollFlipCard({
 			const sideRotation = rule.side === "front" ? 0 : 180;
 			const previousSideRotation = sideRotation - 180;
 			const nextSideRotation = sideRotation + 180;
+			let holdRotation = sideRotation;
+			let blend = 1;
 
 			if (centerY <= startBoundary + windowPx) {
-				const progress =
-					(centerY - (startBoundary - windowPx)) / (windowPx * 2);
-				return (
+				const progress = clamp01(
+					(centerY - (startBoundary - windowPx)) / (windowPx * 2),
+				);
+				holdRotation =
 					previousSideRotation +
-					(sideRotation - previousSideRotation) *
-						Math.min(Math.max(progress, 0), 1)
+					(sideRotation - previousSideRotation) * progress;
+				blend = progress;
+			} else if (centerY < endBoundary - windowPx) {
+				holdRotation = sideRotation;
+				blend = 1;
+			} else if (centerY <= endBoundary + windowPx) {
+				const progress = clamp01(
+					(centerY - (endBoundary - windowPx)) / (windowPx * 2),
 				);
+				holdRotation =
+					sideRotation + (nextSideRotation - sideRotation) * progress;
+				blend = 1 - progress;
+			} else {
+				holdRotation = nextSideRotation;
+				blend = 0;
 			}
 
-			if (centerY < endBoundary - windowPx) {
-				return sideRotation;
-			}
-
-			if (centerY <= endBoundary + windowPx) {
-				const progress = (centerY - (endBoundary - windowPx)) / (windowPx * 2);
-				return (
-					sideRotation +
-					(nextSideRotation - sideRotation) * Math.min(Math.max(progress, 0), 1)
-				);
-			}
-
-			return nextSideRotation;
+			return baseRotation + (holdRotation - baseRotation) * clamp01(blend);
 		}
 
 		return baseRotation;
