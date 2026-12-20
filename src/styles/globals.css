@@ -1,11 +1,53 @@
 @import "tailwindcss";
 
+@font-face {
+	font-family: "DM Sans";
+	src: url("/DMSans.ttf") format("truetype");
+	font-weight: 100 900;
+	font-style: normal;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Staatliches";
+	src: url("/Staatliches-Regular.ttf") format("truetype");
+	font-weight: 400;
+	font-style: normal;
+	font-display: swap;
+}
+
+:root {
+	--font-body: "DM Sans", sans-serif;
+	--font-display: "Staatliches", sans-serif;
+	--theme-accent-100: #fff1d6;
+	--theme-accent-200: #ffd08a;
+	--theme-accent-300: #ffb85c;
+	--theme-accent-400: #f59e0b;
+	--theme-accent-500: #ea7a18;
+	--theme-accent-rgb: 245 158 11;
+}
+
+html,
+body {
+	font-family: var(--font-body);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+	font-family: var(--font-display);
+	letter-spacing: 0.02em;
+}
+
 .scene-blur-overlay {
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
-	--scene-overlay-strength: 0;
-	background: rgba(5, 9, 14, calc(var(--scene-overlay-strength) * 0.55));
+	--scene-overlay-strength: 4;
+	background: rgba(5, 9, 50, calc(var(--scene-overlay-strength) * 0.55));
 	backdrop-filter: blur(calc(var(--scene-overlay-strength) * 22px));
 	-webkit-backdrop-filter: blur(calc(var(--scene-overlay-strength) * 22px));
 }

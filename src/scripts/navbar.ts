@@ -9,29 +9,95 @@ export function initNavbarEffects() {
 		return;
 	}
 
-	const maxOverlayStrength = 0.8;
-	const progress = motionValue(0);
-	let currentAnimation: ReturnType<typeof animate> | null = null;
+	const maxOverlayStrength = 1;
+	const minTopStrength = 0.1;
+	const midMaxStrength = 0.82;
+	const headerProgress = motionValue(0);
+	const overlayProgress = motionValue(minTopStrength);
+	let headerAnimation: ReturnType<typeof animate> | null = null;
+	let overlayAnimation: ReturnType<typeof animate> | null = null;
 
-	const getScrollProgress = () => {
+	const clamp = (value: number, min: number, max: number) => {
+		return Math.min(Math.max(value, min), max);
+	};
+
+	const getHeaderProgress = () => {
 		const revealDistance = window.innerHeight * 0.9;
 		if (revealDistance <= 0) {
 			return 0;
 		}
 
-		const nextProgress = window.scrollY / revealDistance;
-		return Math.min(Math.max(nextProgress, 0), 1);
-	};
+		const viewportHeight = Math.max(window.innerHeight, 1);
+		const maxScroll = Math.max(
+			document.documentElement.scrollHeight - viewportHeight,
+			0,
+		);
+		const lastZoneStart = Math.max(maxScroll - viewportHeight, 0);
+		const scrollY = clamp(window.scrollY, 0, maxScroll);
 
-	const applyVisuals = (value: number) => {
-		if (overlay) {
-			const overlayStrength = value * maxOverlayStrength;
-			overlay.style.setProperty(
-				"--scene-overlay-strength",
-				overlayStrength.toFixed(4),
+		const revealProgress = clamp(scrollY / revealDistance, 0, 1);
+
+		if (scrollY >= lastZoneStart) {
+			const tailProgress = clamp(
+				(scrollY - lastZoneStart) / Math.max(viewportHeight, 1),
+				0,
+				1,
 			);
+			return revealProgress * (1 - tailProgress);
 		}
 
+		return revealProgress;
+	};
+
+	const getOverlayProgress = () => {
+		const viewportHeight = Math.max(window.innerHeight, 1);
+		const maxScroll = Math.max(
+			document.documentElement.scrollHeight - viewportHeight,
+			0,
+		);
+
+		if (maxScroll <= 0) {
+			return minTopStrength;
+		}
+
+		const lastZoneDistance = viewportHeight;
+		const lastZoneStart = Math.max(maxScroll - lastZoneDistance, 0);
+		const scrollY = clamp(window.scrollY, 0, maxScroll);
+
+		if (scrollY >= lastZoneStart) {
+			const tailProgress = clamp(
+				(scrollY - lastZoneStart) / Math.max(lastZoneDistance, 1),
+				0,
+				1,
+			);
+			return midMaxStrength * (1 - tailProgress);
+		}
+
+		const preTailDistance = Math.max(lastZoneStart, 1);
+		const preTailProgress = clamp(scrollY / preTailDistance, 0, 1);
+		const rampPoint = 0.55;
+
+		if (preTailProgress <= rampPoint) {
+			const local = preTailProgress / rampPoint;
+			return minTopStrength + (midMaxStrength - minTopStrength) * local;
+		}
+
+		return midMaxStrength;
+	};
+
+	const applyOverlayVisuals = (value: number) => {
+		if (!overlay) {
+			return;
+		}
+
+		const overlayStrength = value * maxOverlayStrength;
+		overlay.style.setProperty(
+			"--scene-overlay-strength",
+			overlayStrength.toFixed(4),
+		);
+	};
+
+	const applyHeaderVisuals = (value: number) => {
 		if (header) {
 			header.style.backgroundColor = `rgb(5 9 14 / ${value.toFixed(4)})`;
 			header.style.borderBottomColor = `rgb(255 255 255 / ${(value * 0.18).toFixed(4)})`;
@@ -47,15 +113,24 @@ export function initNavbarEffects() {
 	};
 
 	const updateTarget = () => {
-		currentAnimation?.stop();
-		currentAnimation = animate(progress, getScrollProgress(), {
+		headerAnimation?.stop();
+		overlayAnimation?.stop();
+
+		headerAnimation = animate(headerProgress, getHeaderProgress(), {
+			duration: 0.35,
+			ease: [0.22, 1, 0.36, 1],
+		});
+
+		overlayAnimation = animate(overlayProgress, getOverlayProgress(), {
 			duration: 0.35,
 			ease: [0.22, 1, 0.36, 1],
 		});
 	};
 
-	progress.on("change", applyVisuals);
-	applyVisuals(0);
+	headerProgress.on("change", applyHeaderVisuals);
+	overlayProgress.on("change", applyOverlayVisuals);
+	applyHeaderVisuals(0);
+	applyOverlayVisuals(minTopStrength);
 	window.addEventListener("scroll", updateTarget, { passive: true });
 	window.addEventListener("resize", updateTarget);
 	updateTarget();
