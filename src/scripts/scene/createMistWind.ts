@@ -29,16 +29,28 @@ void main() {
     vec2 prev = texture2D(flow, coord).xy;
     v = texture2D(flow, backtrace(prev)).xy * exp(-1.65 * dt);
   }
+  // Sweep a narrow edge along the stroke, parting the mist on both sides.
+  float distanceMoved = length(stroke);
+  vec2 axis = stroke / max(distanceMoved, 1e-6);
+  vec2 normal = vec2(-axis.y, axis.x);
   vec2 d = (coord - cursor) * vec2(aspect, 1.0);
-  float u = clamp(-dot(d, stroke) / max(dot(stroke, stroke), 1e-8), 0.0, 1.0);
-  d += stroke * u;
-  float impulse = exp(-dot(d,d) * 160.0);
-  v += stroke * impulse * 5.6 / (1.0 + 7.0 * length(stroke));
+  float along = dot(d, axis);
+  float width = max(0.019, 1.6 * texel.y);
+  float side = dot(d, normal) / width;
+  float tip = max(along, 0.0) / width;
+  float tail = min(along + distanceMoved, 0.0) / (3.0 * width);
+  float envelope = exp(-tip*tip - tail*tail);
+  float core = exp(-side*side);
+  float edge = exp(-0.42*side*side);
+  float impulse = distanceMoved * envelope / (1.0 + 7.0 * distanceMoved);
+  v += impulse * (axis * (5.4*core + 1.6*edge) + normal * side * edge * 4.2);
+  // Carry the cleared center and compressed flanks through pressure projection.
+  float cut = impulse * (0.55*edge - 1.55*core) * 10.0;
   // Curl of a moving stream function, strongest in already disturbed air.
   vec2 p = coord * vec2(aspect, 1.0) * 41.0 + clock * vec2(-0.7, 0.43);
   vec2 curl = vec2(sin(p.x)*cos(p.y), -cos(p.x)*sin(p.y));
   v += curl * min(length(v), 0.26) * dt * 1.45;
-  gl_FragColor = vec4(v / max(1.0, length(v) / 0.52), 0.0, 0.0);
+  gl_FragColor = vec4(v / max(1.0, length(v) / 0.52), 0.0, cut);
 }
 `;
 
@@ -57,7 +69,7 @@ void main() {
   ${neighbors}
   float divergence = 0.5 * (r.x - l.x + t.y - b.y);
   float pressure = 0.25 * (l.z + r.z + t.z + b.z - divergence);
-  gl_FragColor = vec4(cell.xy, pressure, 0.0);
+  gl_FragColor = vec4(cell.xy, pressure, cell.w);
 }
 `;
 
@@ -65,7 +77,7 @@ const project = `
 void main() {
   ${neighbors}
   vec2 gradient = 0.5 * vec2(r.z - l.z, t.z - b.z);
-  gl_FragColor = vec4(cell.xy - gradient, 0.0, 0.0);
+  gl_FragColor = vec4(cell.xy - gradient, 0.0, cell.w);
 }
 `;
 
@@ -82,7 +94,7 @@ void main() {
   float carry = min(1.0, old.b / max(weight, 0.001));
   vec2 travel = old.xy * carry + v * dt;
   float compression = (l.x - r.x + b.y - t.y) * 0.5 / texel.y;
-  float density = old.a * exp(-1.1 * dt) + compression * dt * 1.1;
+  float density = old.a * exp(-1.1 * dt) + compression * dt * 1.1 + cell.w;
   gl_FragColor = vec4(travel, weight, clamp(density, -0.55, 0.42));
 }
 `;
@@ -104,7 +116,7 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     flow: { value: flow.texture },
     parcels: { value: parcels.texture },
     texel: { value: new THREE.Vector2() },
-    cursor: { value: new THREE.Vector2() },
+    cursor: { value: new THREE.Vector2(0.5, 0.5) },
     stroke: { value: new THREE.Vector2() },
     aspect: { value: 1 },
     dt: { value: 0 },
@@ -148,7 +160,41 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
 
   let remaining = 0;
   let elapsed = 0;
-  const previous = new THREE.Vector2(0.5, 0.5);
+  const targetPoint = new THREE.Vector2(0.5, 0.5);
+  const velocity = new THREE.Vector2();
+  const offset = new THREE.Vector2();
+  const impulse = new THREE.Vector2();
+
+  // Critical damping gives the gust inertia without a spring-like rebound.
+  // The exact step keeps the same ~150 ms tracking lag at 30 and 60 Hz.
+  function followPointer(pointer: Readonly<PointerPosition>, aspect: number, dt: number) {
+    const cursor = uniforms.cursor.value;
+    const stroke = uniforms.stroke.value;
+    const x = pointer.x * 0.5 + 0.5;
+    const y = pointer.y * 0.5 + 0.5;
+    const jump = Math.hypot((x - targetPoint.x) * aspect, y - targetPoint.y);
+    targetPoint.set(x, y);
+    offset.subVectors(cursor, targetPoint);
+
+    // Re-anchor after discontinuous input, and stop tiny residual strokes
+    // from keeping the GPU simulation awake indefinitely.
+    if (jump > 0.3 || (offset.lengthSq() < 1e-8 && velocity.lengthSq() < 1e-6)) {
+      cursor.copy(targetPoint);
+      velocity.set(0, 0);
+      return stroke.set(0, 0);
+    }
+
+    const rate = 13;
+    const decay = Math.exp(-rate * dt);
+    impulse.copy(velocity).addScaledVector(offset, rate).multiplyScalar(dt);
+    velocity.addScaledVector(impulse, -rate).multiplyScalar(decay);
+    stroke.copy(cursor);
+    cursor.copy(targetPoint).addScaledVector(offset.add(impulse), decay);
+    stroke.subVectors(cursor, stroke);
+    stroke.x *= aspect;
+    return stroke;
+  }
+
   function update(
     delta: number,
     aspect: number,
@@ -160,14 +206,7 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     if (elapsed < (gridSize < 112 ? 0.03 : 0.015)) return remaining > 0 ? parcels.texture : null;
     const dt = Math.min(elapsed, 1 / 30);
     elapsed = 0;
-    const cursor = uniforms.cursor.value.set(
-      pointer.x * 0.5 + 0.5,
-      pointer.y * 0.5 + 0.5,
-    );
-    const stroke = uniforms.stroke.value.subVectors(cursor, previous);
-    stroke.x *= aspect;
-    previous.copy(cursor);
-    if (stroke.lengthSq() > 0.09) stroke.set(0, 0);
+    const stroke = followPointer(pointer, aspect, dt);
     const reset = remaining <= 0;
     if (stroke.lengthSq() > 0) remaining = 6;
     remaining -= dt;
@@ -206,5 +245,5 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     return parcels.texture;
   }
 
-  return { update, setSize };
+  return { update, setSize, cursor: uniforms.cursor.value, velocity };
 }

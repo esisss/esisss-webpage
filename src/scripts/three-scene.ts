@@ -449,7 +449,7 @@ if (canvas) {
 
 		if (oldCastleResult.status === "fulfilled") {
 			scene.add(oldCastleResult.value);
-			lake.setCastle(oldCastleResult.value);
+			atmosphere.setWindows(lake.setCastle(oldCastleResult.value));
 		} else {
 			console.error("Failed to load old castle asset:", oldCastleResult.reason);
 		}

@@ -3,6 +3,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 
 import type { BoatController } from "./createBoat";
 import { moonlight, moonPosition } from "./createSky";
+import { lakeLevel, swellShader } from "./lakeSurface";
 
 const contactShader = `
 uniform sampler2D hullProfile;
@@ -19,21 +20,8 @@ float hullDistance(vec3 point) {
 }
 `;
 
-// Deep-water dispersion in scene units. Each component returns height and
-// the two derivatives of that same height field.
 const waveShader = `
-uniform float time;
-vec3 waveAt(vec2 p, vec2 k, float amplitude, float phase) {
-  float angle = dot(p, k) - sqrt(2.1 * length(k)) * time + phase;
-  return amplitude * vec3(sin(angle), k * cos(angle));
-}
-
-vec3 swellAt(vec2 p) {
-  return waveAt(p, vec2(0.14, 0.42), 0.096, 0.0)
-       + waveAt(p, vec2(-0.37, 0.31), 0.059, 1.7)
-       + waveAt(p, vec2(0.43, 0.83), 0.032, 4.2)
-       + waveAt(p, vec2(-0.18, 1.36), 0.019, 2.5);
-}
+${swellShader}
 
 float wakeHeight(float gap, vec2 p) {
   float phase = gap * 6.3 - time * 1.75 + sin(dot(p, vec2(0.63, 0.34)) - time*0.52);
@@ -232,7 +220,7 @@ export function createLake() {
     },
   });
   lake.rotation.x = -Math.PI / 2;
-  lake.position.y = -9.25;
+  lake.position.y = lakeLevel;
   lakeGroup.add(lake);
 
   // Reuse the previous planar image between captures. The lake shader still
@@ -276,6 +264,7 @@ export function createLake() {
       }
     });
     uniforms.windowCount.value = count;
+    return { windows, count };
   }
 
   return { lakeGroup, update, setBoat, setCastle, setReflectionQuality };
