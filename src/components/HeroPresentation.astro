@@ -1,0 +1,51 @@
+---
+interface Props {
+  lang?: string;
+}
+
+const { lang = "en" } = Astro.props as Props;
+const safeLang = lang === "en" || lang === "es" ? lang : "en";
+
+const copy = {
+  kicker: safeLang === "es" ? "Presentacion" : "Presentation",
+  role: safeLang === "es" ? "Desarrollador Fullstack" : "Fullstack Developer",
+  intro:
+    safeLang === "es"
+      ? "Construyo experiencias web inmersivas con foco en frontend, rendimiento y producto."
+      : "I build immersive web experiences focused on frontend craft, performance, and product value.",
+  primaryCta: safeLang === "es" ? "Ver experiencia" : "View experience",
+  secondaryCta: safeLang === "es" ? "Contactar" : "Get in touch",
+};
+---
+
+<section id="hero" class="relative z-10 h-screen w-full overflow-hidden px-4">
+  <div aria-hidden="true" class="pointer-events-none absolute inset-0">
+    <div class="absolute inset-0 bg-[radial-gradient(120%_70%_at_50%_30%,rgba(255,255,255,0.14),transparent_58%)]"></div>
+    <div class="absolute inset-0 bg-[radial-gradient(90%_50%_at_50%_100%,rgba(245,158,11,0.14),transparent_70%)]"></div>
+    <!-- <div class="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.04),rgba(0,0,0,0.14)_55%,rgba(0,0,0,0.15))]"></div> -->
+  </div>
+
+  <div class="relative mx-auto flex h-full w-full max-w-6xl items-center justify-center text-center">
+    <div class="max-w-4xl">
+      <p class="mb-5 text-[0.7rem] font-semibold uppercase tracking-[0.34em] text-white/70 sm:text-xs">{copy.kicker}</p>
+      <h1 class="text-5xl font-bold leading-[0.95] text-white sm:text-6xl md:text-7xl lg:text-8xl">Jesus Esis</h1>
+      <p class="mt-4 text-lg text-[var(--theme-accent-200)] sm:text-xl md:text-2xl">{copy.role}</p>
+      <p class="mx-auto mt-4 max-w-2xl text-sm leading-relaxed text-white/80 sm:text-base md:text-lg">{copy.intro}</p>
+
+      <div class="mt-9 flex flex-wrap items-center justify-center gap-3 sm:gap-4">
+        <a
+          href="#career"
+          class="inline-flex min-w-[11rem] items-center justify-center rounded-full border border-white/35 bg-white/10 px-6 py-3 text-sm font-semibold text-white backdrop-blur-sm transition duration-300 ease-out hover:-translate-y-0.5 hover:border-white/55 hover:bg-white/16"
+        >
+          {copy.primaryCta}
+        </a>
+        <a
+          href="#contact"
+          class="inline-flex min-w-[11rem] items-center justify-center rounded-full border border-[color:rgb(var(--theme-accent-rgb)/0.6)] bg-[rgb(var(--theme-accent-rgb)/0.15)] px-6 py-3 text-sm font-semibold text-[var(--theme-accent-100)] backdrop-blur-sm transition duration-300 ease-out hover:-translate-y-0.5 hover:border-[color:rgb(var(--theme-accent-rgb)/0.78)] hover:bg-[rgb(var(--theme-accent-rgb)/0.23)]"
+        >
+          {copy.secondaryCta}
+        </a>
+      </div>
+    </div>
+  </div>
+</section>

@@ -7,7 +7,8 @@ import CareerSection from "../../components/CareerSection.astro";
 import ContactSection from "../../components/ContactSection.astro";
 import SiteHeader from "../../components/SiteHeader.astro";
 import { PortfolioFlipCard } from "../../components/PortfolioFlipCard";
-import RpgChat from "../../components/RpgChat";
+import HeroPresentation from "../../components/HeroPresentation.astro";
+import RpgExperienceSection from "../../components/RpgExperienceSection";
 import portrait from "../../assets/images/portrait.jpeg?url";
 import "../../styles/globals.css";
 import type { GetStaticPaths } from "astro";
@@ -41,31 +42,39 @@ const { t } = createI18n(locale as Locale);
                 <div class="h-2.5 overflow-hidden rounded-full border border-white/20 bg-slate-900/80">
                     <div
                         id="scene-loader-bar"
-                        class="h-full w-0 rounded-full bg-linear-to-r from-slate-400 via-slate-200 to-slate-500"
+                        class="h-full w-0 rounded-full bg-linear-to-r from-[var(--theme-accent-500)] via-[var(--theme-accent-300)] to-[var(--theme-accent-400)]"
                     ></div>
                 </div>
             </div>
         </div>
 
-        <div class="fixed inset-x-0 top-0 z-0 h-svh overflow-hidden">
+        <div class="fixed inset-x-0 top-0 z-0 h-dvh overflow-hidden">
             <ThreeScene />
             <div id="scene-blur-overlay" class="scene-blur-overlay"></div>
         </div>
 
         <main class="relative z-10 w-full">
-
-		<RpgChat client:only="react" />
-		<div class="grid grid-cols-4">
-			<div class="hidden md:col-start-1 md:col-end-3 md:block h-[250vh]">
-				<PortfolioFlipCard client:only="react" portrait={portrait} />
+		<HeroPresentation lang={locale} />
+		<section class="relative h-auto">
+			<div aria-hidden="true" class="pointer-events-none absolute inset-0">
+				<!-- <div class="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.2),rgba(0,0,0,0.14)_45%,rgba(0,0,0,0.08))]"></div> -->
+				<div class="absolute inset-0 bg-[radial-gradient(90%_50%_at_50%_0%,rgba(245,158,11,0.13),transparent_70%)]"></div>
+				<!-- <div class="absolute inset-0 bg-[linear-gradient(to_bottom,transparent_0%,transparent_78%,rgb(var(--theme-accent-rgb)/0.08)_100%)]"></div> -->
 			</div>
-			<div class="col-start-1 col-end-5 md:col-start-3 md:col-end-5">
-                <AboutSection t={t} />
-                <SkillsSection t={t}/>
-                <CareerSection t={t}/>
-                <ContactSection t={t}/>
+
+			<div class="relative z-10 grid h-auto grid-cols-4">
+				<div class="hidden h-auto md:col-start-1 md:col-end-3 md:block pt-50 pb-50">
+					<PortfolioFlipCard client:only="react" portrait={portrait} />
+				</div>
+				<div class="col-start-1 col-end-5 md:col-start-3 md:col-end-5">
+                    <AboutSection t={t} />
+                    <CareerSection t={t} lang={locale} />
+                    <SkillsSection t={t}/>
+                    <ContactSection t={t}/>
+                </div>
             </div>
-        </div>
+        </section>
+            <RpgExperienceSection client:only="react" locale={locale as Locale} />
         </main>
     </div>
 

@@ -1,0 +1,111 @@
+---
+import { getCollection, type CollectionEntry } from "astro:content";
+
+interface Props {
+  lang?: string;
+}
+
+const { lang = "en" } = Astro.props as Props;
+const safeLang = lang === "en" || lang === "es" ? lang : "en";
+
+const projects = await getCollection("projects", (entry: CollectionEntry<"projects">) => {
+  return entry.id.startsWith(`${safeLang}/`);
+});
+
+const copy = {
+  projectsHeading: safeLang === "es" ? "Proyectos" : "Projects",
+  featured: safeLang === "es" ? "Destacado" : "Featured",
+  sourceCode: safeLang === "es" ? "Codigo fuente" : "Source code",
+  liveDemo: safeLang === "es" ? "Demo en vivo" : "Live demo",
+  viewAll: safeLang === "es" ? "Ver todos los proyectos" : "View all projects",
+};
+
+const extractProjectLinks = (body: string) => {
+  const urls = [...body.matchAll(/https?:\/\/[^\s)]+/g)].map((match) => match[0]);
+  const github = urls.find((url) => url.includes("github.com"));
+  const live = urls.find((url) => !url.includes("github.com"));
+  return { github, live };
+};
+---
+
+<section aria-labelledby="projects-cards-heading" class="space-y-5 text-left">
+  <h3 id="projects-cards-heading" class="text-2xl font-semibold text-zinc-100">
+    {copy.projectsHeading}
+  </h3>
+
+  <div class="grid gap-4 grid-cols-1 lg:grid-cols-2">
+    {projects.map((project, index) => {
+      const links = extractProjectLinks(project.body);
+      const isFeatured = index === 0;
+
+      return (
+        <article
+          class="group rounded-2xl border border-[color:rgb(var(--theme-accent-rgb)/0.22)] bg-zinc-950/65 p-5 shadow-[0_8px_28px_rgba(0,0,0,0.32)] transition duration-300 ease-out hover:-translate-y-1 hover:border-[color:rgb(var(--theme-accent-rgb)/0.4)] hover:shadow-[0_12px_34px_rgba(245,158,11,0.17)] motion-reduce:transform-none motion-reduce:transition-none"
+
+        >
+          <div class="flex items-start justify-between gap-3">
+            <h4 class="text-lg font-semibold text-zinc-100 md:text-xl">{project.data.title}</h4>
+            {isFeatured && (
+              <span class="inline-flex items-center rounded-full border border-[color:rgb(var(--theme-accent-rgb)/0.35)] bg-[rgb(var(--theme-accent-rgb)/0.12)] px-2.5 py-1 text-[11px] font-medium uppercase tracking-wide text-[var(--theme-accent-200)]">
+                {copy.featured}
+              </span>
+            )}
+          </div>
+
+          <p class="mt-3 text-sm leading-relaxed text-zinc-300 md:text-base">{project.data.description}</p>
+
+          <ul class="mt-4 flex flex-wrap gap-2" aria-label="Project technologies">
+            {project.data.stack.map((tech) => (
+              <li class="rounded-full border border-zinc-700 bg-zinc-900/90 px-3 py-1 text-xs text-zinc-200 md:text-sm">
+                {tech}
+              </li>
+            ))}
+          </ul>
+
+          <div class="mt-5 flex flex-wrap gap-3">
+            {links.github && (
+              <a
+                href={links.github}
+                target="_blank"
+                rel="noreferrer"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors hover:border-[color:rgb(var(--theme-accent-rgb)/0.5)] hover:text-[var(--theme-accent-200)]"
+                aria-label={`${copy.sourceCode}: ${project.data.title}`}
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 fill-current">
+                  <path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.21.68-.48v-1.7c-2.79.6-3.37-1.19-3.37-1.19a2.66 2.66 0 0 0-1.11-1.47c-.91-.62.07-.61.07-.61a2.1 2.1 0 0 1 1.53 1 2.13 2.13 0 0 0 2.9.83 2.15 2.15 0 0 1 .63-1.35c-2.23-.25-4.58-1.11-4.58-4.94a3.86 3.86 0 0 1 1-2.68 3.57 3.57 0 0 1 .1-2.64s.84-.27 2.75 1a9.54 9.54 0 0 1 5 0c1.91-1.3 2.75-1 2.75-1a3.58 3.58 0 0 1 .1 2.64 3.85 3.85 0 0 1 1 2.68c0 3.84-2.36 4.69-4.61 4.94a2.42 2.42 0 0 1 .69 1.88V21c0 .27.18.58.69.48A10 10 0 0 0 12 2z"></path>
+                </svg>
+                {copy.sourceCode}
+              </a>
+            )}
+
+            {links.live && (
+              <a
+                href={links.live}
+                target="_blank"
+                rel="noreferrer"
+                class="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900/80 px-3 py-2 text-xs font-medium text-zinc-100 transition-colors hover:border-[color:rgb(var(--theme-accent-rgb)/0.5)] hover:text-[var(--theme-accent-200)]"
+                aria-label={`${copy.liveDemo}: ${project.data.title}`}
+              >
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current stroke-2">
+                  <path d="M9 15 15 9"></path>
+                  <path d="M10 6h8v8"></path>
+                  <path d="M14 4h4a2 2 0 0 1 2 2v4"></path>
+                  <path d="M10 20H6a2 2 0 0 1-2-2v-4"></path>
+                  <path d="M4 10V6a2 2 0 0 1 2-2h4"></path>
+                </svg>
+                {copy.liveDemo}
+              </a>
+            )}
+          </div>
+        </article>
+      );
+    })}
+  </div>
+
+  <a
+    href="#projects"
+    class="inline-flex items-center rounded-xl border border-[color:rgb(var(--theme-accent-rgb)/0.34)] bg-zinc-900/80 px-4 py-2 text-sm font-medium text-zinc-100 transition-colors hover:border-[color:rgb(var(--theme-accent-rgb)/0.55)] hover:text-[var(--theme-accent-200)]"
+  >
+    {copy.viewAll}
+  </a>
+</section>

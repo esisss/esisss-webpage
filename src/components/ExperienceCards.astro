@@ -1,0 +1,100 @@
+---
+import { getCollection, type CollectionEntry } from "astro:content";
+import ProjectsCards from "./ProjectsCards.astro";
+
+interface Props {
+  lang?: string;
+}
+
+const { lang = "en" } = Astro.props as Props;
+const safeLang = lang === "en" || lang === "es" ? lang : "en";
+
+const experiences = (await getCollection(
+  "experience",
+  (entry: CollectionEntry<"experience">) => {
+    return entry.id.startsWith(`${safeLang}/`);
+  },
+)).sort((a, b) => b.data.dateOfInit.getTime() - a.data.dateOfInit.getTime());
+
+const formatDate = (date: Date) => {
+  const locale = safeLang === "es" ? "es-ES" : "en-US";
+  return new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  }).format(date);
+};
+
+const copy = {
+  timelineLabel: safeLang === "es" ? "Cronologia de experiencia" : "Experience timeline",
+  initRpg: safeLang === "es" ? "Iniciar experiencia RPG" : "Start RPG experience",
+};
+---
+
+<div class="w-full space-y-12 text-left my-20">
+  <div class="relative">
+    <div
+      aria-hidden="true"
+      class="pointer-events-none absolute bottom-0 left-4 top-0 w-px bg-gradient-to-b from-transparent via-[rgb(var(--theme-accent-rgb)/0.82)] to-transparent"
+    ></div>
+
+    <ol class="space-y-6" aria-label={copy.timelineLabel}>
+      {experiences.map((exp) => (
+        <li class="relative pl-12">
+        <div aria-hidden="true" class="absolute left-0 top-8 h-8 w-8">
+          <span class="dot-pulse absolute left-1/2 top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--theme-accent-300)]"></span>
+
+        </div>
+
+        <article
+          class="rounded-2xl border border-[color:rgb(var(--theme-accent-rgb)/0.22)] bg-zinc-950/65 p-5 shadow-[0_8px_30px_rgba(0,0,0,0.35)] transition duration-300 ease-out hover:-translate-y-1 hover:border-[color:rgb(var(--theme-accent-rgb)/0.4)] hover:shadow-[0_12px_36px_rgba(245,158,11,0.2)] motion-reduce:transform-none motion-reduce:transition-none"
+
+        >
+          <header class="space-y-1">
+            <h3 class="text-lg font-semibold text-zinc-100 md:text-xl">{exp.data.title}</h3>
+            <p class="text-sm text-zinc-300 md:text-base">{exp.data.company}</p>
+            <p class="inline-flex rounded-full border border-[color:rgb(var(--theme-accent-rgb)/0.35)] bg-[rgb(var(--theme-accent-rgb)/0.12)] px-3 py-1 text-xs font-medium uppercase tracking-wide text-[var(--theme-accent-200)]">
+              {formatDate(exp.data.dateOfInit)}
+            </p>
+          </header>
+
+          <p class="mt-4 text-sm leading-relaxed text-zinc-300 md:text-base">{exp.data.description}</p>
+
+          <ul class="mt-4 flex flex-wrap gap-2" aria-label="Technology stack">
+            {exp.data.stack.map((tech) => (
+              <li class="rounded-full border border-zinc-700 bg-zinc-900/90 px-3 py-1 text-xs text-zinc-200 md:text-sm">
+                {tech}
+              </li>
+            ))}
+          </ul>
+        </article>
+        </li>
+      ))}
+    </ol>
+  </div>
+
+  <ProjectsCards lang={safeLang} />
+</div>
+
+<style>
+  @keyframes dotGlow {
+    0%,
+    100% {
+      transform: scale(0.9);
+    }
+
+    50% {
+      transform:  scale(1.05);
+    }
+  }
+
+  .dot-pulse {
+    animation: dotGlow 2.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot-pulse {
+      animation: none;
+    }
+  }
+</style>
