@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three-stdlib";
 import oldCastleUrl from "../../assets/3D/old_castle.glb?url";
+import { applyMoonRim } from "./applyMoonRim";
 import {
   createMedievalWindow,
   createMedievalWindowSet,
@@ -36,6 +37,8 @@ export async function createOldCastle(
       child.receiveShadow = true;
     }
   });
+
+  applyMoonRim(castle, 0.48);
 
   // Add simple emissive medieval windows sized from castle bounds,
   // so they remain visible regardless of model scale.

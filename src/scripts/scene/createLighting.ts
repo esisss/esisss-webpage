@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { moonlight, moonPosition } from "./createSky";
+
 export interface SceneLighting {
 	lightingGroup: THREE.Group;
 	hemiLight: THREE.HemisphereLight;
@@ -18,10 +20,10 @@ export function createLighting(): SceneLighting {
 	lightingGroup.add(hemiLight);
 
 	// DirectionalLight: Moon-tinted key light
-	const dirColor = 0xffe18c; // More yellow moonlight
-	const dirIntensity = 0.3; // Low contrast
-	const dirLight = new THREE.DirectionalLight(dirColor, dirIntensity);
-	dirLight.position.set(50, 200, -400); // High angle
+	const dirLight = new THREE.DirectionalLight(moonlight, 0.3);
+	dirLight.position.copy(moonPosition);
+	dirLight.target.position.set(-8, -9.25, 75);
+	lightingGroup.add(dirLight.target);
 	lightingGroup.add(dirLight);
 
 	// SpotLight: Soft key light for lake response

@@ -6,6 +6,7 @@ import { GLTFLoader } from "three-stdlib";
 import mountain1Url from "../../assets/3D/mountain1.glb?url";
 import mountain2Url from "../../assets/3D/mountain2.glb?url";
 import mountain3Url from "../../assets/3D/mountain3.glb?url";
+import { applyMoonRim } from "./applyMoonRim";
 
 export interface MountainLayers {
 	farMountains: THREE.Group;
@@ -141,11 +142,14 @@ export async function createMountains(
 		createMountainInstance(
 			mountain3,
 			midMaterial,
-			{ x: 0, y: -22, z: -190 },
+			// Keep the front tower footing embedded in the ridge.
+			{ x: 0, y: -22, z: -179 },
 			0.2,
 			30,
 		),
 	);
 
+	applyMoonRim(farMountains, 0.05);
+	applyMoonRim(midMountains, 0.025);
 	return { farMountains, midMountains };
 }
