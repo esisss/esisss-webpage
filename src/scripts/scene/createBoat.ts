@@ -5,7 +5,17 @@ import { GLTFLoader } from "three-stdlib";
 import boatUrl from "../../assets/3D/boat.glb?url";
 import lampUrl from "../../assets/3D/lamp.glb?url";
 
+import { applyMoonRim } from "./applyMoonRim";
+import { createHullProfile } from "./createHullProfile";
+
+const LAMP_SCALE = 0.7;
+// Bottom of the lamp model in lamp-anchor space, and where it rests on the
+// front bench in boat-group space.
+const LAMP_BASE_IN_ANCHOR = new THREE.Vector3(0, -3, 3);
+const LAMP_BASE_ON_BENCH = new THREE.Vector3(0, 3.1, 3);
+
 export interface BoatController {
+	hullProfile: THREE.DataTexture;
 	boatGroup: THREE.Group;
 	fireLight: THREE.PointLight;
 	update: () => void;
@@ -72,6 +82,7 @@ export async function createBoat(
 
 	const gltf = await loader.loadAsync(boatUrl);
 	const boatModel = gltf.scene;
+	applyMoonRim(boatModel, 6, "backlight");
 
 	const maxSide = 12;
 	const initialBounds = new THREE.Box3().setFromObject(boatModel);
@@ -88,13 +99,20 @@ export async function createBoat(
 	const groundedBounds = new THREE.Box3().setFromObject(boatModel);
 	boatModel.position.y -= groundedBounds.min.y;
 
+	const hullProfile = createHullProfile(boatModel);
 	const boatGroup = new THREE.Group();
 	boatGroup.position.set(-8, -10, 75);
 	boatGroup.rotation.y = Math.PI * 0.25;
 	boatGroup.add(boatModel);
 
+	// The anchor holds the lamp model, flame light and glow, so scaling it
+	// resizes all of them together. Its position keeps the lamp base resting
+	// on the bench whatever the scale.
 	const lampAnchor = new THREE.Group();
-	lampAnchor.position.set(0, 6.1, 0);
+	lampAnchor.scale.setScalar(LAMP_SCALE);
+	lampAnchor.position
+		.copy(LAMP_BASE_ON_BENCH)
+		.addScaledVector(LAMP_BASE_IN_ANCHOR, -LAMP_SCALE);
 	boatGroup.add(lampAnchor);
 
 	const lampModel = await loadLampModel(loader);
@@ -176,9 +194,9 @@ export async function createBoat(
 	const fireTemp = new THREE.Color();
 
 	// Calmer anchored motion tuned to match gentler lake conditions
-	const waveMotionDurationScale = 0.7;
+	const waveMotionDurationScale = 1.35;
 
-	animate(bobY, [-0.1, 0.22, -0.08, 0.18, -0.1], {
+	animate(bobY, [-0.07, 0.13, -0.06, 0.11, -0.07], {
 		duration: 4.8 * waveMotionDurationScale,
 		ease: "easeInOut",
 		repeat: Number.POSITIVE_INFINITY,
@@ -196,13 +214,13 @@ export async function createBoat(
 		repeat: Number.POSITIVE_INFINITY,
 	});
 
-	animate(rollZ, [-0.035, 0.06, -0.045, 0.04, -0.035], {
+	animate(rollZ, [-0.009, 0.016, -0.012, 0.01, -0.009], {
 		duration: 6.3 * waveMotionDurationScale,
 		ease: "easeInOut",
 		repeat: Number.POSITIVE_INFINITY,
 	});
 
-	animate(pitchX, [0.03, -0.045, 0.035, -0.03, 0.03], {
+	animate(pitchX, [0.009, -0.013, 0.01, -0.008, 0.009], {
 		duration: 6 * waveMotionDurationScale,
 		ease: "easeInOut",
 		repeat: Number.POSITIVE_INFINITY,
@@ -265,5 +283,5 @@ export async function createBoat(
 		coreGlowSprite.scale.set(coreScale, coreScale, 1);
 	};
 
-	return { boatGroup, fireLight, update };
+	return { boatGroup, fireLight, hullProfile, update };
 }

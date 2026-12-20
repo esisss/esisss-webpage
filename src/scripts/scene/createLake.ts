@@ -1,798 +1,264 @@
 import * as THREE from "three";
+import { Reflector } from "three/addons/objects/Reflector.js";
 
-// Shared wave functions (used in both shaders)
-const waveNoiseGLSL = `
-// Hash function for noise
-float hash(vec2 p) {
-  float h = dot(p, vec2(127.1, 311.7));
-  return fract(sin(h) * 43758.5453123);
+import type { BoatController } from "./createBoat";
+import { moonlight, moonPosition } from "./createSky";
+
+const contactShader = `
+uniform sampler2D hullProfile;
+uniform mat4 boatInverse;
+uniform bool hasBoat;
+
+float hullDistance(vec3 point) {
+  if (!hasBoat) return 10.0;
+  vec3 local = (boatInverse * vec4(point, 1.0)).xyz;
+  if (abs(local.z) > 16.0 || abs(local.x) > 9.0) return 10.0;
+  vec2 widths = texture2D(hullProfile, vec2(local.z / 32.0 + 0.5, local.y / 2.0)).rg * 6.0;
+  float radius = local.x > 0.0 ? widths.r : widths.g;
+  return abs(local.x) - radius + 6.0 * (1.0 - smoothstep(0.0, 0.32, radius));
+}
+`;
+
+// Deep-water dispersion in scene units. Each component returns height and
+// the two derivatives of that same height field.
+const waveShader = `
+uniform float time;
+vec3 waveAt(vec2 p, vec2 k, float amplitude, float phase) {
+  float angle = dot(p, k) - sqrt(2.1 * length(k)) * time + phase;
+  return amplitude * vec3(sin(angle), k * cos(angle));
 }
 
-// 2D noise
+vec3 swellAt(vec2 p) {
+  return waveAt(p, vec2(0.14, 0.42), 0.096, 0.0)
+       + waveAt(p, vec2(-0.37, 0.31), 0.059, 1.7)
+       + waveAt(p, vec2(0.43, 0.83), 0.032, 4.2)
+       + waveAt(p, vec2(-0.18, 1.36), 0.019, 2.5);
+}
+
+float wakeHeight(float gap, vec2 p) {
+  float phase = gap * 6.3 - time * 1.75 + sin(dot(p, vec2(0.63, 0.34)) - time*0.52);
+  return 0.085 * exp(-gap * 3.1)
+       + 0.031 * smoothstep(0.0, 0.4, gap) * exp(-0.86*gap) * sin(phase);
+}
+`;
+
+const vertexShader = `
+${contactShader}
+${waveShader}
+uniform mat4 textureMatrix;
+varying vec4 mirrorCoord;
+varying vec3 world;
+varying float draftGap;
+
+void main() {
+  mirrorCoord = textureMatrix * vec4(position, 1.0);
+  world = (modelMatrix * vec4(position, 1.0)).xyz;
+  vec3 swell = swellAt(world.xz);
+  world.y += swell.x;
+  draftGap = max(hullDistance(world), 0.0);
+  world.y += wakeHeight(draftGap, world.xz);
+  gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+}
+`;
+
+const fragmentShader = `
+${contactShader}
+${waveShader}
+uniform sampler2D tDiffuse;
+uniform vec3 moon;
+uniform vec3 moonColor;
+uniform vec3 windows[4];
+uniform int windowCount;
+uniform vec3 lamp;
+uniform float lampPower;
+varying vec4 mirrorCoord;
+varying vec3 world;
+varying float draftGap;
+
+float hash(vec2 p) {
+  vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+
 float noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-
-  return -1.0 + 2.0 * mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
+  f = f*f*(3.0-2.0*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+             mix(hash(i+vec2(0,1)), hash(i+vec2(1)), f.x), f.y) - 0.5;
 }
 
-// Wave octave function
-float waveOctave(vec2 uv, float choppy) {
-  uv += noise(uv);
-  vec2 wv = 1.0 - abs(sin(uv));
-  vec2 swv = abs(cos(uv));
-  wv = mix(wv, swv, wv);
-  return pow(1.0 - pow(wv.x * wv.y, 0.65), choppy);
-}
-
-// Calculate wave height at position
-float getWaveHeight(vec2 pos, float uTime, float uWaveSpeed, float uWaveFreq, float uWaveHeight, float uWaveChoppy) {
-  float freq = uWaveFreq;
-  float amp = uWaveHeight;
-  float choppy = uWaveChoppy;
-  float seaTime = uTime * uWaveSpeed;
-
-  vec2 uv = pos * 0.1;
-  mat2 octaveMatrix = mat2(1.6, 1.2, -1.2, 1.6);
-
-  float height = 0.0;
-
-  for (int i = 0; i < 4; i++) {
-    float d = waveOctave((uv + seaTime) * freq, choppy);
-    d += waveOctave((uv - seaTime) * freq, choppy);
-    height += d * amp;
-
-    uv *= octaveMatrix;
-    freq *= 1.9;
-    amp *= 0.22;
-    choppy = mix(choppy, 1.0, 0.2);
-  }
-
-  return height;
-}
-`;
-
-// Vertex Shader - With vertex displacement
-const lakeVertexShader = `
-precision highp float;
-
-uniform float uTime;
-uniform float uWaveSpeed;
-uniform float uWaveFreq;
-uniform float uWaveHeight;
-uniform float uWaveChoppy;
-
-varying vec2 vUv;
-varying vec3 vWorldPosition;
-
-${waveNoiseGLSL}
-
-void main() {
-  vUv = uv;
-
-  // Get world position for wave calculation
-  vec4 worldPos = modelMatrix * vec4(position, 1.0);
-
-  // Calculate wave displacement
-  float waveY = getWaveHeight(
-    worldPos.xz,
-    uTime,
-    uWaveSpeed,
-    uWaveFreq,
-    uWaveHeight,
-    uWaveChoppy
-  );
-
-  // Apply displacement to world Y
-  worldPos.y += waveY;
-
-  vWorldPosition = worldPos.xyz;
-  gl_Position = projectionMatrix * viewMatrix * worldPos;
-}
-`;
-
-// Fragment Shader - Procedural water with waves, fresnel, and lighting
-const lakeFragmentShader = `
-precision highp float;
-
-uniform float uTime;
-uniform vec3 uCameraPosition;
-
-// Water appearance
-uniform float uWaveHeight;
-uniform float uWaveChoppy;
-uniform float uWaveSpeed;
-uniform float uWaveFreq;
-uniform vec3 uWaterDeep;
-uniform vec3 uWaterShallow;
-uniform float uFresnelPower;
-uniform float uSpecularStrength;
-uniform float uDiffuseStrength;
-
-// Light direction (normalized)
-uniform vec3 uLightDirection;
-uniform int uPointLightCount;
-uniform vec3 uPointLightPositions[2];
-uniform vec3 uPointLightColors[2];
-uniform float uPointLightIntensities[2];
-uniform float uPointLightRanges[2];
-uniform float uPointLightDecays[2];
-uniform int uSpotLightCount;
-uniform vec3 uSpotLightPositions[2];
-uniform vec3 uSpotLightDirections[2];
-uniform vec3 uSpotLightColors[2];
-uniform float uSpotLightIntensities[2];
-uniform float uSpotLightRanges[2];
-uniform float uSpotLightDecays[2];
-uniform float uSpotLightInnerCos[2];
-uniform float uSpotLightOuterCos[2];
-uniform float uDynamicDiffuseGain;
-uniform float uDynamicSpecularGain;
-uniform float uMaxDynamicContribution;
-
-varying vec2 vUv;
-varying vec3 vWorldPosition;
-
-const float PI = 3.14159265359;
-const int WAVE_OCTAVES = 4;
-
-// Hash function for noise
-float hash(vec2 p) {
-  float h = dot(p, vec2(127.1, 311.7));
-  return fract(sin(h) * 43758.5453123);
-}
-
-// 2D noise
-float noise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-
-  return -1.0 + 2.0 * mix(
-    mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
-    mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-// Wave octave function
-float waveOctave(vec2 uv, float choppy) {
-  uv += noise(uv);
-  vec2 wv = 1.0 - abs(sin(uv));
-  vec2 swv = abs(cos(uv));
-  wv = mix(wv, swv, wv);
-  return pow(1.0 - pow(wv.x * wv.y, 0.65), choppy);
-}
-
-// Calculate wave height with screen-space-aware detail reduction
-// pixelFootprint: size of a pixel in world space (from fwidth)
-float getWaveHeight(vec2 pos, float pixelFootprint) {
-  float freq = uWaveFreq;
-  float amp = uWaveHeight;
-  float choppy = uWaveChoppy;
-  float seaTime = uTime * uWaveSpeed;
-
-  vec2 uv = pos * 0.1;
-  mat2 octaveMatrix = mat2(1.6, 1.2, -1.2, 1.6);
-
-  float height = 0.0;
-  float cumFreq = freq * 0.1;
-
-  for (int i = 0; i < WAVE_OCTAVES; i++) {
-    // How well can this octave be resolved by current pixel?
-    float wavelength = 1.0 / max(cumFreq, 0.001);
-    float pixelsPerWave = wavelength / max(pixelFootprint, 0.001);
-    // Fade smoothly: full detail above 4 pixels/wave, gone below 1.5
-    float octaveWeight = smoothstep(1.5, 4.0, pixelsPerWave);
-    // Also soften choppiness for borderline octaves to reduce harsh edges
-    float localChoppy = mix(1.0, choppy, clamp(octaveWeight * 1.5, 0.0, 1.0));
-
-    float d = waveOctave((uv + seaTime) * freq, localChoppy);
-    d += waveOctave((uv - seaTime) * freq, localChoppy);
-    height += d * amp * octaveWeight;
-
-    uv *= octaveMatrix;
-    cumFreq *= 1.9 * 1.6;
-    freq *= 1.9;
-    amp *= 0.22;
-    choppy = mix(choppy, 1.0, 0.2);
-  }
-
-  return height;
-}
-
-// Calculate normal from height field with screen-space aware sampling
-vec3 getWaveNormal(vec2 pos, float pixelFootprint) {
-  // Sample epsilon: large enough to avoid sub-pixel noise, small enough for detail
-  float eps = max(pixelFootprint * 0.75, 0.08);
-
-  float h  = getWaveHeight(pos, pixelFootprint);
-  float hx = getWaveHeight(pos + vec2(eps, 0.0), pixelFootprint);
-  float hz = getWaveHeight(pos + vec2(0.0, eps), pixelFootprint);
-
-  vec3 normal;
-  normal.x = h - hx;
-  normal.z = h - hz;
-  normal.y = eps;
-
-  return normalize(normal);
-}
-
-// Diffuse lighting
-float diffuse(vec3 n, vec3 l, float power) {
-  return pow(dot(n, l) * 0.4 + 0.6, power);
-}
-
-// Specular lighting
-float specular(vec3 n, vec3 l, vec3 e, float shininess) {
-  float nrm = (shininess + 8.0) / (PI * 8.0);
-  return pow(max(dot(reflect(e, n), l), 0.0), shininess) * nrm;
-}
-
-float getLightAttenuation(float distanceToLight, float range, float decay) {
-  if (range <= 0.0) {
-    return 1.0 / (1.0 + distanceToLight * distanceToLight * 0.02);
-  }
-
-  float normalizedDistance = clamp(distanceToLight / range, 0.0, 1.0);
-  float falloff = pow(normalizedDistance, max(decay, 0.0001));
-  return (1.0 - falloff) * (1.0 - falloff);
-}
-
-float getSpotConeFactor(float angleCos, float innerCos, float outerCos) {
-  float denom = max(innerCos - outerCos, 0.0001);
-  return clamp((angleCos - outerCos) / denom, 0.0, 1.0);
-}
-
-// Environment/sky reflection color based on reflection direction
-vec3 getEnvironmentColor(vec3 reflectDir) {
-  // Sky dome color matching createSky.ts (0x8a9bad = rgb(138, 155, 173))
-  vec3 skyBase = vec3(0.541, 0.608, 0.678);
-
-  // Gradient from horizon to zenith
-  float elevation = reflectDir.y;
-
-  // Horizon is slightly warmer/lighter, zenith is cooler
-  vec3 horizonColor = vec3(0.65, 0.68, 0.72);  // Lighter gray-blue at horizon
-  vec3 zenithColor = vec3(0.48, 0.55, 0.65);   // Cooler blue at zenith
-
-  // Mountain silhouette simulation (dark when looking at low angles)
-  vec3 mountainColor = vec3(0.15, 0.18, 0.22); // Dark mountain silhouette
-
-  // Blend based on reflection elevation
-  vec3 envColor;
-
-  if (elevation < 0.0) {
-    // Looking down - darker (underwater hint)
-    envColor = mix(mountainColor, horizonColor, 0.3);
-  } else if (elevation < 0.15) {
-    // Near horizon - mountain silhouettes
-    float t = elevation / 0.15;
-    envColor = mix(mountainColor, horizonColor, t * t);
-  } else if (elevation < 0.5) {
-    // Lower sky - transition
-    float t = (elevation - 0.15) / 0.35;
-    envColor = mix(horizonColor, skyBase, t);
-  } else {
-    // Upper sky
-    float t = (elevation - 0.5) / 0.5;
-    envColor = mix(skyBase, zenithColor, t);
-  }
-
-  // Add subtle variation based on horizontal angle
-  float azimuth = atan(reflectDir.z, reflectDir.x);
-  envColor += 0.02 * sin(azimuth * 2.0);
-
-  return envColor;
+// Wind ripples spread the reflection more in elevation than in azimuth.
+float highlight(vec3 reflected, vec3 light, vec2 roughness) {
+  vec3 across = normalize(vec3(-light.z, 0.0, light.x));
+  vec3 along = cross(light, across);
+  vec2 error = vec2(dot(reflected, across), dot(reflected, along)) / roughness;
+  float d = dot(error, error);
+  float facing = smoothstep(0.6, 0.95, dot(reflected, light));
+  return facing * (exp(-d) + 0.055 * exp(-0.12*d));
 }
 
 void main() {
-  vec2 pos = vWorldPosition.xz;
+  vec3 view = normalize(cameraPosition - world);
+  float t = time * 0.32;
+  // Slowly drifting patches of suspended sediment, independent of surface wind.
+  vec2 basin = world.xz * vec2(0.057, 0.105) + vec2(t * 0.04, 0.0);
+  float drift = noise(basin * 1.8 + vec2(0.0, t * 0.09));
+  float silt = noise(basin + drift * 0.85) + 0.32 * drift;
+  float cloudy = smoothstep(-0.14, 0.27, silt) * smoothstep(0.045, 0.23, view.y);
 
-  // Screen-space pixel footprint: how large is one pixel in world space
-  // This naturally accounts for both distance AND grazing angle
-  float pixelFootprint = length(fwidth(vWorldPosition.xz));
+  // Ripple trains cross at different angles. Fade each band before its
+  // wavelength falls below the pixel footprint at grazing angles.
+  vec2 p = world.xz;
+  float footprint = length(fwidth(p));
+  float wind = time * 0.39;
+  float gust = noise(p * vec2(0.078, 0.14) - vec2(t*0.13, t*0.33));
+  float chop = 0.78 + 0.52*gust - 0.19*cloudy;
+  vec2 q = p + vec2(drift, gust) * 0.68;
+  vec2 ripples = waveAt(q, vec2(0.73, 2.48), 0.010, 1.4).yz
+               + waveAt(q, vec2(-1.4, 3.54), 0.006, 3.9).yz
+               + waveAt(q, vec2(0.38, 5.62), 0.004, 0.6).yz;
+  ripples *= 1.0 - smoothstep(0.22, 0.78, footprint);
+  vec2 fine = waveAt(q, vec2(-2.94, 9.8), 0.0021, 0.4).yz
+            + waveAt(q, vec2(1.9, 14.7), 0.0016, 2.8).yz
+            + waveAt(q, vec2(5.64, 21.2), 0.00085, 5.1).yz;
+  fine *= 1.0 - smoothstep(0.065, 0.21, footprint);
 
-  // Distance for fog and other distance-only effects
-  float distanceToCamera = length(uCameraPosition - vWorldPosition);
+  // Resolve the direction of the hull normal from the waterline itself.
+  vec2 dx = dFdx(p), dy = dFdy(p);
+  vec2 dg = vec2(dFdx(draftGap), dFdy(draftGap));
+  float det = dx.x*dy.y - dx.y*dy.x;
+  vec2 outward = vec2(dg.x*dy.y - dg.y*dx.y, dg.y*dx.x - dg.x*dy.x)
+               * sign(det) / max(abs(det), 0.000001);
+  outward /= max(1.0, length(outward));
+  float gap = draftGap;
+  float wakeSlope = (wakeHeight(gap+0.035, p) - wakeHeight(max(0.0,gap-0.035), p)) / 0.07;
+  // Evaluate the long-wave slopes per fragment even on the sparse far mesh.
+  vec2 slope = swellAt(p).yz * (1.0 - smoothstep(1.5, 6.0, footprint));
+  vec2 tilt = slope + chop*(1.18*ripples + 1.32*fine) + outward*wakeSlope;
+  vec3 normal = normalize(vec3(-tilt.x, 1.0, -tilt.y));
+  float fresnel = 0.0204 + 0.9796 * pow(1.0 - clamp(dot(view, normal), 0.0, 1.0), 5.0);
 
-  // Calculate two normal bands and blend by distance.
-  // This keeps close detail while removing high-frequency shimmer far away.
-  float fineFootprint = max(pixelFootprint, 0.08);
-  float coarseFootprint = max(pixelFootprint * 2.4, 0.22);
-  vec3 normalFine = getWaveNormal(pos, fineFootprint);
-  vec3 normalCoarse = getWaveNormal(pos, coarseFootprint);
+  // Limit distortion at the contact line and stretch it with reflection depth.
+  float contact = exp(-gap * 1.42);
+  vec2 uv = mirrorCoord.xy / mirrorCoord.w;
+  vec2 distortion = (mat3(viewMatrix) * vec3(tilt.x, 0.0, tilt.y)).xz;
+  uv += distortion * vec2(0.165, 0.25) * (1.0 - 0.84 * contact);
+  vec2 blur = vec2(0.0018, 0.0045) * (0.25 + cloudy + 0.4*gust);
+  vec3 mirror = 0.56 * texture2D(tDiffuse, uv).rgb + 0.22 * (
+    texture2D(tDiffuse, uv + blur).rgb + texture2D(tDiffuse, uv - blur).rgb);
+  float horizon = 1.0 - smoothstep(0.025, 0.39, view.y);
+  vec3 deep = mix(vec3(0.024,0.059,0.079), vec3(0.068,0.126,0.138), cloudy);
+  vec3 sky = vec3(0.115,0.21,0.285) + min(mirror, vec3(1.0)) * 0.78;
+  float clarity = 1.0 - 0.27*cloudy;
+  vec3 water = mix(deep, sky, clarity * (0.10 + 0.81*fresnel));
+  water += min(mirror, vec3(1.0)) * 0.39 * clarity * (1.0-fresnel);
 
-  float distanceFade = smoothstep(150.0, 650.0, distanceToCamera);
-  vec3 normal = normalize(mix(normalFine, normalCoarse, distanceFade));
+  // Unresolved capillary waves broaden the reflected light in the distance.
+  float sparkle = noise(vec2(2.4*q.x, 12.0*q.y - 3.1*wind));
+  float micro = noise(vec2(1.16*q.x - t, 6.4*q.y + 0.94*q.x + wind));
+  water += vec3(0.03, 0.057, 0.078) * (micro + 0.55*sparkle) * chop
+           * (1.0-smoothstep(0.085,0.32,footprint));
+  vec2 facet = tilt + vec2(0.022, 0.19)*sparkle*(1.0-smoothstep(0.06,0.3,footprint));
+  vec3 reflected = reflect(-view, normalize(vec3(-facet.x, 1.0, -facet.y)));
+  vec3 moonDir = normalize(moon - world);
+  float silver = highlight(reflected, moonDir, vec2(0.021, 0.091 + 0.115*horizon));
+  water += clarity * moonColor * silver * 1.38;
 
-  // Small extra flattening only in the far field
-  normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), distanceFade * 0.35));
-
-  // View direction
-  vec3 viewDir = normalize(uCameraPosition - vWorldPosition);
-
-  // Reflection direction
-  vec3 reflectDir = reflect(-viewDir, normal);
-
-  // Fresnel effect - stronger at grazing angles (realistic water behavior)
-  float fresnel = 1.0 - max(dot(normal, viewDir), 0.0);
-  fresnel = pow(fresnel, uFresnelPower);
-
-  // Schlick's approximation for more realistic fresnel
-  float F0 = 0.02; // Water's base reflectivity
-  float schlickFresnel = F0 + (1.0 - F0) * pow(1.0 - max(dot(normal, viewDir), 0.0), 5.0);
-
-  // Combine fresnel approaches
-  float reflectivity = mix(fresnel, schlickFresnel, 0.5);
-  reflectivity = clamp(reflectivity, 0.1, 0.95);
-
-  // Get environment reflection
-  vec3 reflectionColor = getEnvironmentColor(reflectDir);
-
-  // Deep water color (what you see when looking straight down)
-  vec3 waterColor = mix(uWaterDeep, uWaterShallow, reflectivity * 0.3);
-
-  // Blend water with reflection based on fresnel
-  // More reflection at grazing angles, more water color when looking down
-  vec3 color = mix(waterColor, reflectionColor, reflectivity);
-
-  // Lighting
-  vec3 lightDir = normalize(uLightDirection);
-
-  // Soft diffuse for ambient light on waves
-  float diff = diffuse(normal, lightDir, 2.0);
-  color += uWaterShallow * diff * uDiffuseStrength * (1.0 - reflectivity);
-
-  // Specular highlights (sun glints) - fade gently at distance
-  float specularDistanceFade = 1.0 - smoothstep(150.0, 500.0, distanceToCamera);
-  float spec = specular(normal, lightDir, -viewDir, 60.0);
-  color += vec3(1.0) * spec * uSpecularStrength * specularDistanceFade;
-
-  vec3 dynamicLightContribution = vec3(0.0);
-
-  // Point lights
-  for (int i = 0; i < 2; i++) {
-    if (i >= uPointLightCount) continue;
-
-    vec3 toPoint = uPointLightPositions[i] - vWorldPosition;
-    float pointDistance = length(toPoint);
-    if (pointDistance <= 0.0001) continue;
-
-    vec3 pointDir = toPoint / pointDistance;
-    float pointAttenuation = getLightAttenuation(
-      pointDistance,
-      uPointLightRanges[i],
-      uPointLightDecays[i]
-    );
-
-    float pointDiffuse = max(dot(normal, pointDir), 0.0);
-    float pointSpecular = specular(normal, pointDir, -viewDir, 48.0);
-    vec3 pointColor = uPointLightColors[i] * uPointLightIntensities[i] * pointAttenuation;
-
-    dynamicLightContribution +=
-      pointColor * pointDiffuse * uDiffuseStrength * uDynamicDiffuseGain * 0.35;
-    dynamicLightContribution +=
-      pointColor * pointSpecular * uSpecularStrength * uDynamicSpecularGain * 0.55 * specularDistanceFade;
+  // The ridge hides the mirrored castle. Pick up its distant window light
+  // on shallow wave facets just below the shoreline.
+  if (view.y < 0.18) {
+    float distanceFade = smoothstep(0.04, 0.069, view.y) * (1.0 - smoothstep(0.10, 0.18, view.y));
+    float shimmer = noise(vec2(world.x * 0.7, view.y * 460.0 - wind * 1.7));
+    float amber = 0.0;
+    for (int i = 0; i < 4; i++) {
+      if (i >= windowCount) break;
+      vec2 bearing = normalize(windows[i].xz - cameraPosition.xz);
+      float offset = length(normalize(-view.xz) - bearing + vec2(0.009*shimmer + 0.04*tilt.x, 0.0));
+      amber += exp(-offset*offset*32000.0);
+    }
+    water += vec3(1.0, 0.47, 0.11) * amber * distanceFade * smoothstep(-0.2, 0.42, shimmer);
   }
 
-  // Spot lights
-  for (int i = 0; i < 2; i++) {
-    if (i >= uSpotLightCount) continue;
+  vec3 toLamp = lamp - world;
+  float falloff = 1.0 / (1.0 + 0.004 * dot(toLamp, toLamp));
+  float gold = highlight(reflected, normalize(toLamp), vec2(0.041, 0.092));
+  water += clarity * vec3(1.0, 0.54, 0.14) * lampPower * falloff * gold;
 
-    vec3 toSpot = uSpotLightPositions[i] - vWorldPosition;
-    float spotDistance = length(toSpot);
-    if (spotDistance <= 0.0001) continue;
-
-    vec3 spotDirToSurface = normalize(vWorldPosition - uSpotLightPositions[i]);
-    float angleCos = dot(normalize(uSpotLightDirections[i]), spotDirToSurface);
-    float cone = getSpotConeFactor(
-      angleCos,
-      uSpotLightInnerCos[i],
-      uSpotLightOuterCos[i]
-    );
-
-    if (cone <= 0.0) continue;
-
-    vec3 spotDir = toSpot / spotDistance;
-    float spotAttenuation = getLightAttenuation(
-      spotDistance,
-      uSpotLightRanges[i],
-      uSpotLightDecays[i]
-    );
-    float spotDiffuse = max(dot(normal, spotDir), 0.0);
-    float spotSpecular = specular(normal, spotDir, -viewDir, 56.0);
-    vec3 spotColor =
-      uSpotLightColors[i] * uSpotLightIntensities[i] * spotAttenuation * cone;
-
-    dynamicLightContribution +=
-      spotColor * spotDiffuse * uDiffuseStrength * uDynamicDiffuseGain * 0.4;
-    dynamicLightContribution +=
-      spotColor * spotSpecular * uSpecularStrength * uDynamicSpecularGain * 0.65 * specularDistanceFade;
-  }
-
-  float fresnelBoost = mix(0.82, 1.08, fresnel);
-  dynamicLightContribution *= fresnelBoost;
-  dynamicLightContribution = min(
-    dynamicLightContribution,
-    vec3(uMaxDynamicContribution)
-  );
-  color += dynamicLightContribution;
-
-  // Distance fog (atmospheric perspective)
-  float fogFactor = 1.1 - smoothstep(80.0, 400.0, distanceToCamera);
-  vec3 fogColor = vec3(0.6, 0.65, 0.7); // Match atmospheric fog
-  color = mix(fogColor, color, fogFactor * 0.5 + 0.5);
-
-  // Subtle gamma correction
-  color = pow(color, vec3(0.9));
-
-  gl_FragColor = vec4(color, 0.98);
+  water *= 1.0 - 0.62 * contact;
+  water += vec3(0.16, 0.28, 0.35) * smoothstep(0.045, 0.15, wakeSlope) * (0.52 + sparkle);
+  gl_FragColor = vec4(water, 1.0);
 }
 `;
-
-export interface LakeUniforms {
-  [uniform: string]: THREE.IUniform;
-  uTime: THREE.IUniform<number>;
-  uCameraPosition: THREE.IUniform<THREE.Vector3>;
-  uWaveHeight: THREE.IUniform<number>;
-  uWaveChoppy: THREE.IUniform<number>;
-  uWaveSpeed: THREE.IUniform<number>;
-  uWaveFreq: THREE.IUniform<number>;
-  uWaterDeep: THREE.IUniform<THREE.Color>;
-  uWaterShallow: THREE.IUniform<THREE.Color>;
-  uFresnelPower: THREE.IUniform<number>;
-  uSpecularStrength: THREE.IUniform<number>;
-  uDiffuseStrength: THREE.IUniform<number>;
-  uLightDirection: THREE.IUniform<THREE.Vector3>;
-  uPointLightCount: THREE.IUniform<number>;
-  uPointLightPositions: THREE.IUniform<THREE.Vector3[]>;
-  uPointLightColors: THREE.IUniform<THREE.Color[]>;
-  uPointLightIntensities: THREE.IUniform<number[]>;
-  uPointLightRanges: THREE.IUniform<number[]>;
-  uPointLightDecays: THREE.IUniform<number[]>;
-  uSpotLightCount: THREE.IUniform<number>;
-  uSpotLightPositions: THREE.IUniform<THREE.Vector3[]>;
-  uSpotLightDirections: THREE.IUniform<THREE.Vector3[]>;
-  uSpotLightColors: THREE.IUniform<THREE.Color[]>;
-  uSpotLightIntensities: THREE.IUniform<number[]>;
-  uSpotLightRanges: THREE.IUniform<number[]>;
-  uSpotLightDecays: THREE.IUniform<number[]>;
-  uSpotLightInnerCos: THREE.IUniform<number[]>;
-  uSpotLightOuterCos: THREE.IUniform<number[]>;
-  uDynamicDiffuseGain: THREE.IUniform<number>;
-  uDynamicSpecularGain: THREE.IUniform<number>;
-  uMaxDynamicContribution: THREE.IUniform<number>;
-}
-
-export interface LakePreset {
-  waveHeight: number;
-  waveChoppy: number;
-  waveSpeed: number;
-  waveFreq: number;
-  waterDeep: THREE.Color;
-  waterShallow: THREE.Color;
-  fresnelPower: number;
-  specularStrength: number;
-  diffuseStrength: number;
-  dynamicDiffuseGain: number;
-  dynamicSpecularGain: number;
-  maxDynamicContribution: number;
-}
-
-// Presets for different water moods
-export const lakePresets: Record<string, LakePreset> = {
-  // Calm Nordic lake - subtle but visible movement
-  calm: {
-    waveHeight: 0.8,
-    waveChoppy: 3.8,
-    waveSpeed: 0.5,
-    waveFreq: 1,
-    waterDeep: new THREE.Color(0x1a3a4a), // Dark steel blue
-    waterShallow: new THREE.Color(0x5a8a9a), // Lighter steel blue
-    fresnelPower: 10,
-    specularStrength: 0.3,
-    diffuseStrength: 0,
-    dynamicDiffuseGain: 1,
-    dynamicSpecularGain: 0.004,
-    maxDynamicContribution: 2,
-  },
-  // Slightly more active
-  gentle: {
-    waveHeight: 0.15,
-    waveChoppy: 1.0,
-    waveSpeed: 0.25,
-    waveFreq: 0.12,
-    waterDeep: new THREE.Color(0x182830),
-    waterShallow: new THREE.Color(0x4a6a78),
-    fresnelPower: 2.5,
-    specularStrength: 0.25,
-    diffuseStrength: 0.08,
-    dynamicDiffuseGain: 0.78,
-    dynamicSpecularGain: 10.72,
-    maxDynamicContribution: 0.3,
-  },
-  // Windy conditions
-  rough: {
-    waveHeight: 1.7,
-    waveChoppy: 1.5,
-    waveSpeed: 0.5,
-    waveFreq: 0.7,
-    waterDeep: new THREE.Color(0x0f1f28),
-    waterShallow: new THREE.Color(0x5a7a88),
-    fresnelPower: 1000,
-    specularStrength: 0.4,
-    diffuseStrength: 0,
-    dynamicDiffuseGain: 1.0,
-    dynamicSpecularGain: 0.004,
-    maxDynamicContribution: 2,
-  },
-};
 
 export function createLake() {
   const lakeGroup = new THREE.Group();
-
-  // Create uniforms
-  const uniforms: LakeUniforms = {
-    uTime: { value: 0 },
-    uCameraPosition: { value: new THREE.Vector3() },
-    uWaveHeight: { value: 0.08 },
-    uWaveChoppy: { value: 0.6 },
-    uWaveSpeed: { value: 0.15 },
-    uWaveFreq: { value: 0.08 },
-    uWaterDeep: { value: new THREE.Color(0x1a2a33) },
-    uWaterShallow: { value: new THREE.Color(0x3a5a6a) },
-    uFresnelPower: { value: 3.0 },
-    uSpecularStrength: { value: 0.15 },
-    uDiffuseStrength: { value: 0.05 },
-    uLightDirection: { value: new THREE.Vector3(0.3, 1.0, 0.5).normalize() },
-    uPointLightCount: { value: 0 },
-    uPointLightPositions: {
-      value: [new THREE.Vector3(), new THREE.Vector3()],
+  // Concentrate vertices near the boat for the narrow meniscus.
+  const geometry = new THREE.PlaneGeometry(800, 500, 320, 240);
+  const positions = geometry.attributes.position;
+  for (let i = 0; i < positions.count; i++) {
+    const x = positions.getX(i) / 400;
+    const y = positions.getY(i) / 250;
+    positions.setXY(
+      i,
+      -8 + 30 * x + (370 + 8 * x) * x ** 7,
+      -75 + 25 * y + (225 + 75 * y) * y ** 7,
+    );
+  }
+  const lake = new Reflector(geometry, {
+    textureWidth: 1280,
+    textureHeight: 800,
+    multisample: 0,
+    shader: {
+      name: "MoonlitLake",
+      vertexShader,
+      fragmentShader,
+      uniforms: {
+        tDiffuse: { value: null },
+        textureMatrix: { value: null },
+        color: { value: null },
+        time: { value: 0 },
+        moon: { value: moonPosition },
+        moonColor: { value: moonlight },
+        windows: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
+        windowCount: { value: 0 },
+        lamp: { value: new THREE.Vector3() },
+        lampPower: { value: 0 },
+        hullProfile: { value: null },
+        boatInverse: { value: new THREE.Matrix4() },
+        hasBoat: { value: false },
+      },
     },
-    uPointLightColors: {
-      value: [new THREE.Color(0x000000), new THREE.Color(0x000000)],
-    },
-    uPointLightIntensities: { value: [0, 0] },
-    uPointLightRanges: { value: [0, 0] },
-    uPointLightDecays: { value: [1, 1] },
-    uSpotLightCount: { value: 0 },
-    uSpotLightPositions: {
-      value: [new THREE.Vector3(), new THREE.Vector3()],
-    },
-    uSpotLightDirections: {
-      value: [new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, -1, 0)],
-    },
-    uSpotLightColors: {
-      value: [new THREE.Color(0x000000), new THREE.Color(0x000000)],
-    },
-    uSpotLightIntensities: { value: [0, 0] },
-    uSpotLightRanges: { value: [0, 0] },
-    uSpotLightDecays: { value: [1, 1] },
-    uSpotLightInnerCos: { value: [0, 0] },
-    uSpotLightOuterCos: { value: [0, 0] },
-    uDynamicDiffuseGain: { value: 0.9 },
-    uDynamicSpecularGain: { value: 0.85 },
-    uMaxDynamicContribution: { value: 0.38 },
-  };
-
-  // Apply calm preset by default
-  applyPreset(uniforms, "calm");
-
-  // Create shader material
-  const material = new THREE.ShaderMaterial({
-    uniforms,
-    vertexShader: lakeVertexShader,
-    fragmentShader: lakeFragmentShader,
-    transparent: true,
-    side: THREE.FrontSide,
   });
-
-  // Create large horizontal plane with subdivisions for vertex displacement
-  // More subdivisions = smoother waves but more vertices
-  const geometry = new THREE.PlaneGeometry(800, 500, 256, 128);
-
-  const lake = new THREE.Mesh(geometry, material);
-  const lightPosition = new THREE.Vector3();
-  const lightTarget = new THREE.Vector3();
-  let cachedDirectionalLight: THREE.DirectionalLight | null = null;
-  const cachedPointLights: THREE.PointLight[] = [];
-  const cachedSpotLights: THREE.SpotLight[] = [];
-
-  // Rotate to horizontal
   lake.rotation.x = -Math.PI / 2;
-
-  // Position low
-  lake.position.set(0, -10, 0);
-
+  lake.position.y = -9.25;
   lakeGroup.add(lake);
 
-  // Update function to be called in animation loop
-  const update = (delta: number, camera: THREE.Camera) => {
-    uniforms.uTime.value += delta;
-    camera.getWorldPosition(uniforms.uCameraPosition.value);
-    syncDynamicLights(cachedPointLights, cachedSpotLights);
-    syncDirectionalLight(cachedDirectionalLight);
-  };
+  const { uniforms } = lake.material as THREE.ShaderMaterial;
+  function setBoat({ boatGroup, fireLight: lamp, hullProfile }: BoatController) {
+    boatGroup.updateWorldMatrix(true, false);
+    uniforms.boatInverse.value.copy(boatGroup.matrixWorld).invert();
+    uniforms.hullProfile.value = hullProfile;
+    uniforms.hasBoat.value = true;
+    lamp.getWorldPosition(uniforms.lamp.value);
+    uniforms.lampPower.value = lamp.visible ? lamp.intensity / 180 : 0;
+  }
 
-  const syncDirectionalLight = (
-    directionalLight: THREE.DirectionalLight | null,
-  ) => {
-    if (
-      !directionalLight ||
-      !directionalLight.visible ||
-      directionalLight.intensity <= 0
-    ) {
-      return;
-    }
+  function update(delta: number) {
+    uniforms.time.value += delta;
+  }
 
-    directionalLight.getWorldPosition(lightPosition);
-    directionalLight.target.getWorldPosition(lightTarget);
-    uniforms.uLightDirection.value
-      .copy(lightPosition)
-      .sub(lightTarget)
-      .normalize();
-  };
-
-  const syncDynamicLights = (
-    pointLights: THREE.PointLight[],
-    spotLights: THREE.SpotLight[],
-  ) => {
-    const maxPointLights = 2;
-    const maxSpotLights = 2;
-
-    const pointCount = Math.min(pointLights.length, maxPointLights);
-    uniforms.uPointLightCount.value = pointCount;
-
-    for (let i = 0; i < maxPointLights; i++) {
-      const light = pointLights[i];
-      if (!light || !light.visible || light.intensity <= 0) {
-        uniforms.uPointLightIntensities.value[i] = 0;
-        uniforms.uPointLightRanges.value[i] = 0;
-        uniforms.uPointLightDecays.value[i] = 1;
-        uniforms.uPointLightColors.value[i].set(0x000000);
-        uniforms.uPointLightPositions.value[i].set(0, 0, 0);
-        continue;
-      }
-
-      light.getWorldPosition(lightPosition);
-      uniforms.uPointLightPositions.value[i].copy(lightPosition);
-      uniforms.uPointLightColors.value[i].copy(light.color);
-      uniforms.uPointLightIntensities.value[i] = light.intensity;
-      uniforms.uPointLightRanges.value[i] = light.distance;
-      uniforms.uPointLightDecays.value[i] = light.decay;
-    }
-
-    const spotCount = Math.min(spotLights.length, maxSpotLights);
-    uniforms.uSpotLightCount.value = spotCount;
-
-    for (let i = 0; i < maxSpotLights; i++) {
-      const light = spotLights[i];
-      if (!light || !light.visible || light.intensity <= 0) {
-        uniforms.uSpotLightIntensities.value[i] = 0;
-        uniforms.uSpotLightRanges.value[i] = 0;
-        uniforms.uSpotLightDecays.value[i] = 1;
-        uniforms.uSpotLightInnerCos.value[i] = 0;
-        uniforms.uSpotLightOuterCos.value[i] = 0;
-        uniforms.uSpotLightColors.value[i].set(0x000000);
-        uniforms.uSpotLightPositions.value[i].set(0, 0, 0);
-        uniforms.uSpotLightDirections.value[i].set(0, -1, 0);
-        continue;
-      }
-
-      light.getWorldPosition(lightPosition);
-      light.target.getWorldPosition(lightTarget);
-
-      uniforms.uSpotLightPositions.value[i].copy(lightPosition);
-      uniforms.uSpotLightDirections.value[i]
-        .copy(lightTarget)
-        .sub(lightPosition)
-        .normalize();
-      uniforms.uSpotLightColors.value[i].copy(light.color);
-      uniforms.uSpotLightIntensities.value[i] = light.intensity;
-      uniforms.uSpotLightRanges.value[i] = light.distance;
-      uniforms.uSpotLightDecays.value[i] = light.decay;
-
-      const outerCos = Math.cos(light.angle);
-      const innerCos = Math.cos(light.angle * (1 - light.penumbra));
-      uniforms.uSpotLightOuterCos.value[i] = outerCos;
-      uniforms.uSpotLightInnerCos.value[i] = innerCos;
-    }
-  };
-
-  const setLightSources = (sources: {
-    directionalLight?: THREE.DirectionalLight | null;
-    pointLights?: THREE.PointLight[];
-    spotLights?: THREE.SpotLight[];
-  }) => {
-    if (sources.directionalLight !== undefined) {
-      cachedDirectionalLight = sources.directionalLight;
-    }
-
-    if (sources.pointLights) {
-      cachedPointLights.length = 0;
-      cachedPointLights.push(...sources.pointLights);
-    }
-
-    if (sources.spotLights) {
-      cachedSpotLights.length = 0;
-      cachedSpotLights.push(...sources.spotLights);
-    }
-  };
-
-  const syncLightsFromScene = (scene: THREE.Scene) => {
-    const pointLightsInScene: THREE.PointLight[] = [];
-    const spotLightsInScene: THREE.SpotLight[] = [];
-    const directionalLightsInScene: THREE.DirectionalLight[] = [];
-
-    scene.traverse((object) => {
-      if (!(object instanceof THREE.Light)) return;
-      if (!object.visible || object.intensity <= 0) return;
-      if (object.userData.excludeFromLake === true) return;
-
-      if (object instanceof THREE.PointLight) {
-        pointLightsInScene.push(object);
-        return;
-      }
-
-      if (object instanceof THREE.SpotLight) {
-        spotLightsInScene.push(object);
-        return;
-      }
-
-      if (object instanceof THREE.DirectionalLight) {
-        directionalLightsInScene.push(object);
+  function setCastle(castle: THREE.Group) {
+    const windows: THREE.Vector3[] = uniforms.windows.value;
+    let count = 0;
+    castle.traverse((child) => {
+      if (child instanceof THREE.PointLight && count < windows.length) {
+        child.getWorldPosition(windows[count++]);
       }
     });
+    uniforms.windowCount.value = count;
+  }
 
-    pointLightsInScene.sort((a, b) => b.intensity - a.intensity);
-    spotLightsInScene.sort((a, b) => b.intensity - a.intensity);
-    directionalLightsInScene.sort((a, b) => b.intensity - a.intensity);
-
-    setLightSources({
-      pointLights: pointLightsInScene,
-      spotLights: spotLightsInScene,
-    });
-
-    const strongestDirectional = directionalLightsInScene[0];
-    setLightSources({ directionalLight: strongestDirectional ?? null });
-  };
-
-  // Preset setter
-  const setPreset = (presetName: string) => {
-    applyPreset(uniforms, presetName);
-  };
-
-  return {
-    lakeGroup,
-    update,
-    syncDynamicLights,
-    syncLightsFromScene,
-    setLightSources,
-    setPreset,
-    uniforms,
-  };
-}
-
-function applyPreset(uniforms: LakeUniforms, presetName: string) {
-  const preset = lakePresets[presetName];
-  if (!preset) return;
-
-  uniforms.uWaveHeight.value = preset.waveHeight;
-  uniforms.uWaveChoppy.value = preset.waveChoppy;
-  uniforms.uWaveSpeed.value = preset.waveSpeed;
-  uniforms.uWaveFreq.value = preset.waveFreq;
-  uniforms.uWaterDeep.value.copy(preset.waterDeep);
-  uniforms.uWaterShallow.value.copy(preset.waterShallow);
-  uniforms.uFresnelPower.value = preset.fresnelPower;
-  uniforms.uSpecularStrength.value = preset.specularStrength;
-  uniforms.uDiffuseStrength.value = preset.diffuseStrength;
-  uniforms.uDynamicDiffuseGain.value = preset.dynamicDiffuseGain;
-  uniforms.uDynamicSpecularGain.value = preset.dynamicSpecularGain;
-  uniforms.uMaxDynamicContribution.value = preset.maxDynamicContribution;
+  return { lakeGroup, update, setBoat, setCastle };
 }

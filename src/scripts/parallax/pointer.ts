@@ -1,31 +1,43 @@
 import type { Group } from "three";
 
+export interface PointerPosition {
+	x: number;
+	y: number;
+}
+
 let targetX = 0;
 let targetY = 0;
 let smoothX = 0;
 let smoothY = 0;
+const pointerTarget: PointerPosition = { x: 0, y: 0 };
 
 export function initPointer() {
-	// Listen to mouse movement and normalize from -1 to 1 (0 at center)
-	window.addEventListener("mousemove", (e) => {
+	// Listen to mouse, pen and touch movement and normalize from -1 to 1 (0 at center)
+	window.addEventListener("pointermove", (e) => {
 		targetX = (e.clientX / window.innerWidth) * 2 - 1;
 		targetY = -(e.clientY / window.innerHeight) * 2 + 1; // Y is inverted in screen space
 	});
 }
 
-// Update loop called every frame to lerp values smoothly
-// This manual lerp mimics simple spring/smooth motion without extra setup
+// Latest raw pointer position in normalized device coordinates (-1 to 1).
+// Returns a shared object to keep per-frame reads allocation-free.
+export function getPointerTarget(): Readonly<PointerPosition> {
+	pointerTarget.x = targetX;
+	pointerTarget.y = targetY;
+	return pointerTarget;
+}
+
 export function updateParallax(rig: Group, delta: number) {
-	// Damping factor: lower is slower/smoother
-	const damping = 5.0 * delta;
+	// Keep camera easing consistent across frame rates.
+	const damping = 1 - Math.exp(-3.5 * delta);
 
 	// Interpolate towards target
 	smoothX += (targetX - smoothX) * damping;
 	smoothY += (targetY - smoothY) * damping;
 
 	// Apply minimal rotation multipliers (radians)
-	rig.rotation.y = -smoothX * 0.03; // Pan left/right
-	rig.rotation.x = -smoothY * 0.015; // Pan up/down slightly
+	rig.rotation.y = -smoothX * 0.012; // Pan left/right
+	rig.rotation.x = -smoothY * 0.006; // Pan up/down slightly
 }
 
 export function resetParallax(rig?: Group) {
