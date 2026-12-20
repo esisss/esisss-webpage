@@ -2,6 +2,7 @@ import { animate, motionValue } from "motion";
 
 const SCENE_LOADING_PROGRESS_EVENT = "scene-loading-progress";
 const SCENE_LOADING_COMPLETE_EVENT = "scene-loading-complete";
+const SCENE_LOADER_HIDDEN_EVENT = "scene-loader-hidden";
 
 export function initSceneLoader() {
 	const loader = document.getElementById("scene-loader");
@@ -78,6 +79,7 @@ export function initSceneLoader() {
 				ease: [0.22, 1, 0.36, 1],
 				onComplete: () => {
 					loader.remove();
+					window.dispatchEvent(new CustomEvent(SCENE_LOADER_HIDDEN_EVENT));
 					window.removeEventListener(SCENE_LOADING_PROGRESS_EVENT, onProgress);
 					window.removeEventListener(SCENE_LOADING_COMPLETE_EVENT, onComplete);
 				},

@@ -1,12 +1,21 @@
 import * as THREE from "three";
 import { OrbitControls } from "three-stdlib";
 import { ralofBubbleTracker } from "../utils/ralofBubbleTracker";
+import { ralofTalkTracker } from "../utils/ralofTalkTracker";
 import { worldToScreen } from "../utils/worldToScreen";
-import { initPointer, resetParallax, updateParallax } from "./parallax/pointer";
+import {
+	getPointerTarget,
+	initPointer,
+	resetParallax,
+	updateParallax,
+} from "./parallax/pointer";
 import { setupComposer } from "./postprocessing/setupComposer";
 import { createAtmosphere } from "./scene/createAtmosphere";
 import { createBoat } from "./scene/createBoat";
-import { createBoatPassenger } from "./scene/createBoatPassenger";
+import {
+	type BoatPassengerController,
+	createBoatPassenger,
+} from "./scene/createBoatPassenger";
 import { createCameraRig } from "./scene/createCameraRig";
 import { createLake } from "./scene/createLake";
 import { createLighting } from "./scene/createLighting";
@@ -19,6 +28,7 @@ const ENABLE_DEBUG_MODE = false;
 const DEBUG_TOGGLE_ID = "debug-toggle";
 const SCENE_LOADING_PROGRESS_EVENT = "scene-loading-progress";
 const SCENE_LOADING_COMPLETE_EVENT = "scene-loading-complete";
+const SCENE_LOADER_HIDDEN_EVENT = "scene-loader-hidden";
 
 function dispatchSceneLoadingProgress(progress: number) {
 	if (typeof window === "undefined") {
@@ -228,7 +238,7 @@ if (canvas) {
 	const scene = new THREE.Scene();
 
 	// 1. Setup Camera Rig
-	const { rig, camera } = createCameraRig(
+	const { rig, camera, frameScene } = createCameraRig(
 		52,
 		window.innerWidth / window.innerHeight,
 	);
@@ -247,8 +257,7 @@ if (canvas) {
 		const width = Math.max(Math.round(bounds.width), 1);
 		const height = Math.max(Math.round(bounds.height), 1);
 
-		camera.aspect = width / height;
-		camera.updateProjectionMatrix();
+		frameScene(width / height);
 		debugModeController.resize(width, height);
 
 		renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -288,14 +297,8 @@ if (canvas) {
 	scene.add(sky);
 
 	// Atmosphere Layer (Global Fog + Mist Planes)
-	const atmosphere = createAtmosphere(scene);
+	const atmosphere = createAtmosphere(scene, renderer);
 	const { mistGroup } = atmosphere;
-	atmosphere.setMistRadius(0.5);
-	atmosphere.setMistHeight(1); // Default mist height
-	atmosphere.setMistDensity(5); // Default mist density
-	// atmosphere.setMistY();
-	atmosphere.setMistPosition(0, 0, 130); // Start mist slightly below camera height and in front
-	atmosphere.setWarmLight(null); // Start with no warm light influence
 
 	scene.add(mistGroup);
 
@@ -314,6 +317,7 @@ if (canvas) {
 	const maxFrameDelta = 1 / 30;
 	let isDocumentVisible = !document.hidden;
 	let boatController: Awaited<ReturnType<typeof createBoat>> | null = null;
+	let passengerController: BoatPassengerController | null = null;
 	let ralofBubbleAnchor: THREE.Object3D | null = null;
 	const bubbleTempProjected = new THREE.Vector3();
 
@@ -377,6 +381,24 @@ if (canvas) {
 
 	window.addEventListener("pagehide", handlePageHide);
 
+	// Drive Silas's clips from the chat. Waits for the loading overlay to go so
+	// his first-line Surprise is actually seen.
+	const connectPassengerToDialogue = (controller: BoatPassengerController) => {
+		const connect = () => {
+			controller.setSpeaking(ralofTalkTracker.getState().phase === "answering");
+			ralofTalkTracker.subscribe((state) => {
+				controller.setSpeaking(state.phase === "answering");
+			});
+		};
+
+		if (!document.getElementById("scene-loader")) {
+			connect();
+			return;
+		}
+
+		window.addEventListener(SCENE_LOADER_HIDDEN_EVENT, connect, { once: true });
+	};
+
 	// 7. Load async assets while rendering stays active
 	async function init() {
 		const mountainsPromise = createMountains(loadingManager);
@@ -387,9 +409,11 @@ if (canvas) {
 			loadingManager,
 		});
 		const boatPromise = createBoat(loadingManager);
+		// Seat Silas on the rear bench (plank top in boat-group space).
 		const passengerPromise = createBoatPassenger({
-			position: { x: 2, y: 1, z: -10 },
-			rotation: { x: 0, y: Math.PI * -0.2, z: 0 },
+			seatPosition: { x: 2, y: 3.31, z: -4.2 },
+			rotation: { x: 0, y: Math.PI * -0.15, z: 0 },
+			scale: 6.5,
 			targetHeight: 1.85,
 			loadingManager,
 		});
@@ -411,6 +435,7 @@ if (canvas) {
 
 		if (oldCastleResult.status === "fulfilled") {
 			scene.add(oldCastleResult.value);
+			lake.setCastle(oldCastleResult.value);
 		} else {
 			console.error("Failed to load old castle asset:", oldCastleResult.reason);
 		}
@@ -421,7 +446,9 @@ if (canvas) {
 			atmosphere.setWarmLight(boatController.fireLight);
 
 			if (passengerResult.status === "fulfilled") {
-				const passenger = passengerResult.value;
+				passengerController = passengerResult.value;
+				const passenger = passengerController.passengerGroup;
+				connectPassengerToDialogue(passengerController);
 				boatController.boatGroup.add(passenger);
 				ralofBubbleAnchor =
 					passenger.getObjectByName("ralof-bubble-anchor") ?? null;
@@ -464,14 +491,18 @@ if (canvas) {
 			sky.userData.update(camera);
 		}
 
-		// Update lake water shader (time + camera position)
-		lake.syncLightsFromScene(scene);
-		lake.update(delta, camera);
-		atmosphere.update(delta, camera);
+		atmosphere.update(delta, camera, getPointerTarget());
+		lake.update(delta);
 
 		// Boat idle motion
 		if (boatController) {
 			boatController.update();
+			lake.setBoat(boatController);
+		}
+
+		// Passenger skeletal animation
+		if (passengerController) {
+			passengerController.update(delta, camera, getPointerTarget());
 		}
 
 		updateRalofBubble();
@@ -484,6 +515,11 @@ if (canvas) {
 
 	animate();
 
-	// Start async asset loading
-	init();
+	// Start async asset loading. Always release the loading overlay, even if
+	// scene setup throws, so the page never stays stuck behind it.
+	init().catch((error) => {
+		console.error("Failed to initialize 3D scene:", error);
+		dispatchSceneLoadingProgress(100);
+		dispatchSceneLoadingComplete();
+	});
 }
