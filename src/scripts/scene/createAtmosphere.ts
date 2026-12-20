@@ -217,5 +217,5 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     shared.windMap.value = wind.update(delta, camera.aspect, pointer);
   }
 
-  return { mistGroup, setWarmLight, update };
+  return { mistGroup, setWarmLight, setWindSize: wind.setSize, update };
 }

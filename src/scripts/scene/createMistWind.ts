@@ -141,6 +141,11 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     scratch = tmp;
   }
 
+  let gridSize = 112;
+  function setSize(size: number) {
+    gridSize = size;
+  }
+
   let remaining = 0;
   let elapsed = 0;
   const previous = new THREE.Vector2(0.5, 0.5);
@@ -152,7 +157,7 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     if (!supported) return null;
     elapsed += delta;
     // Allow frame jitter on 60 Hz displays, coalesce faster input samples.
-    if (elapsed < 0.015) return remaining > 0 ? parcels.texture : null;
+    if (elapsed < (gridSize < 112 ? 0.03 : 0.015)) return remaining > 0 ? parcels.texture : null;
     const dt = Math.min(elapsed, 1 / 30);
     elapsed = 0;
     const cursor = uniforms.cursor.value.set(
@@ -168,8 +173,8 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     remaining -= dt;
     if (remaining <= 0) return null;
 
-    const height = Math.max(1, Math.min(112, Math.round(224 / aspect)));
-    const width = Math.max(1, Math.min(224, Math.round(height * aspect)));
+    const height = Math.max(1, Math.min(gridSize, Math.round((2 * gridSize) / aspect)));
+    const width = Math.max(1, Math.min(2 * gridSize, Math.round(height * aspect)));
     uniforms.reset.value =
       reset || flow.width !== width || flow.height !== height;
     if (uniforms.reset.value) {
@@ -186,7 +191,8 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     const saved = renderer.getRenderTarget();
     try {
       step(velocityPass);
-      for (let i = 0; i < 5; i++) step(pressurePass);
+      const iterations = gridSize < 112 ? 3 : 5;
+      for (let i = 0; i < iterations; i++) step(pressurePass);
       step(projectionPass);
       uniforms.flow.value = flow.texture;
       renderer.setRenderTarget(output);
@@ -200,5 +206,5 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     return parcels.texture;
   }
 
-  return { update };
+  return { update, setSize };
 }

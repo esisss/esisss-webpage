@@ -235,6 +235,23 @@ export function createLake() {
   lake.position.y = -9.25;
   lakeGroup.add(lake);
 
+  // Reuse the previous planar image between captures. The lake shader still
+  // animates its waves, contact and moving highlights on every display frame.
+  const capture = lake.onBeforeRender;
+  let interval = 0;
+  let elapsed = 0;
+  lake.onBeforeRender = (...args) => {
+    if (!lake.forceUpdate && elapsed < interval) return;
+    elapsed = interval ? elapsed % interval : 0;
+    capture.apply(lake, args);
+  };
+
+  function setReflectionQuality(width: number, height: number, hz: number) {
+    lake.getRenderTarget().setSize(width, height);
+    interval = hz ? 1 / hz : 0;
+    lake.forceUpdate = true;
+  }
+
   const { uniforms } = lake.material as THREE.ShaderMaterial;
   function setBoat({ boatGroup, fireLight: lamp, hullProfile }: BoatController) {
     boatGroup.updateWorldMatrix(true, false);
@@ -246,6 +263,7 @@ export function createLake() {
   }
 
   function update(delta: number) {
+    elapsed += delta;
     uniforms.time.value += delta;
   }
 
@@ -260,5 +278,5 @@ export function createLake() {
     uniforms.windowCount.value = count;
   }
 
-  return { lakeGroup, update, setBoat, setCastle };
+  return { lakeGroup, update, setBoat, setCastle, setReflectionQuality };
 }

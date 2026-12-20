@@ -21,6 +21,7 @@ import { createLake } from "./scene/createLake";
 import { createLighting } from "./scene/createLighting";
 import { createMountains } from "./scene/createMountains";
 import { createOldCastle } from "./scene/createOldCastle";
+import { createRenderQuality } from "./scene/createRenderQuality";
 import { createSky } from "./scene/createSky";
 
 const canvas = document.querySelector("#hero-canvas") as HTMLCanvasElement;
@@ -244,11 +245,12 @@ if (canvas) {
 	);
 	scene.add(rig);
 
-	// 2. Setup Renderer
+	const quality = createRenderQuality(window.matchMedia("(pointer: coarse)").matches);
+	// MSAA on the canvas would only multisample the composer's fullscreen copy.
 	const renderer = new THREE.WebGLRenderer({
 		canvas,
 		alpha: true,
-		antialias: true,
+		antialias: false,
 		powerPreference: "high-performance",
 	});
 	let debugModeController: DebugModeController;
@@ -260,9 +262,19 @@ if (canvas) {
 		frameScene(width / height);
 		debugModeController.resize(width, height);
 
-		renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-		renderer.setSize(width, height, false);
-		composer.setSize(width, height);
+		const size = quality.dimensions(width, height, window.devicePixelRatio);
+		renderer.setDrawingBufferSize(
+			size.renderWidth,
+			size.renderHeight,
+			size.pixelRatio,
+		);
+		composer.setSize(size.renderWidth, size.renderHeight);
+		lake.setReflectionQuality(
+			size.mirrorWidth,
+			size.mirrorHeight,
+			size.reflectionHz,
+		);
+		atmosphere.setWindSize(size.windSize);
 	};
 
 	// 3. Post-Processing Pipeline
@@ -315,18 +327,20 @@ if (canvas) {
 	// 6. Clock for delta-based smooth animations
 	const clock = new THREE.Clock();
 	const maxFrameDelta = 1 / 30;
-	let isDocumentVisible = !document.hidden;
+	let animationFrame = 0;
+	let sceneReady = false;
 	let boatController: Awaited<ReturnType<typeof createBoat>> | null = null;
 	let passengerController: BoatPassengerController | null = null;
 	let ralofBubbleAnchor: THREE.Object3D | null = null;
 	const bubbleTempProjected = new THREE.Vector3();
 
 	const handleVisibilityChange = () => {
-		isDocumentVisible = !document.hidden;
-		clock.getDelta();
-
-		if (!isDocumentVisible) {
+		cancelAnimationFrame(animationFrame);
+		if (document.hidden) {
 			resetParallax(rig);
+		} else {
+			clock.getDelta();
+			animationFrame = requestAnimationFrame(animate);
 		}
 	};
 
@@ -466,20 +480,19 @@ if (canvas) {
 			console.error("Failed to load boat asset:", boatResult.reason);
 		}
 
+		sceneReady = true;
 		dispatchSceneLoadingProgress(100);
 		dispatchSceneLoadingComplete();
 	}
 
 	// Animation Loop
 	function animate() {
-		requestAnimationFrame(animate);
+		if (document.hidden) return;
+		animationFrame = requestAnimationFrame(animate);
 		const rawDelta = clock.getDelta();
 		const delta = Math.min(rawDelta, maxFrameDelta);
 
-		if (!isDocumentVisible) {
-			composer.render(0);
-			return;
-		}
+		if (sceneReady && quality.measure(rawDelta)) resizeRenderer();
 
 		if (debugModeController.isDebugMode()) {
 			debugModeController.update();
