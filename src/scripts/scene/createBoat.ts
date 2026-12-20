@@ -82,7 +82,7 @@ export async function createBoat(
 
 	const gltf = await loader.loadAsync(boatUrl);
 	const boatModel = gltf.scene;
-	applyMoonRim(boatModel, 6, "backlight");
+	applyMoonRim(boatModel, 7.56, "backlight");
 
 	const maxSide = 12;
 	const initialBounds = new THREE.Box3().setFromObject(boatModel);

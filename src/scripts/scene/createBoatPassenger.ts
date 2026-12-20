@@ -73,7 +73,7 @@ export async function createBoatPassenger(
 	const gltf = await loader.loadAsync(silasUrl);
 	// Use the loaded scene directly: a plain clone() would break skinned meshes.
 	const passenger = gltf.scene;
-	applyMoonRim(passenger, 8, "backlight");
+	applyMoonRim(passenger, 10.08, "backlight");
 
 	// Normalize size so positioning on boat is predictable.
 	// Bounds are measured in the bind pose (standing), before any clip plays.
