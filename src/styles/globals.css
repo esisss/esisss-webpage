@@ -51,3 +51,70 @@ h6 {
 	backdrop-filter: blur(calc(var(--scene-overlay-strength) * 22px));
 	-webkit-backdrop-filter: blur(calc(var(--scene-overlay-strength) * 22px));
 }
+
+/* Leave the center of short landscape screens clear for the boat and castle. */
+@media (orientation: landscape) and (max-height: 540px) {
+  #rpg-experience .rpg-dialogue,
+  #rpg-experience .rpg-choices {
+    width: 32%;
+    padding: 0.5rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    pointer-events: auto;
+  }
+
+  #rpg-experience .rpg-dialogue {
+    left: max(0.75rem, env(safe-area-inset-left));
+    top: 52%;
+    transform: translateY(-50%) !important;
+    max-height: 68dvh;
+    overflow-y: auto;
+  }
+
+  #rpg-experience .rpg-choices {
+    margin-right: max(0.75rem, env(safe-area-inset-right));
+  }
+
+  #rpg-experience .rpg-choices > div {
+    max-height: 72dvh;
+  }
+}
+
+@media (orientation: portrait) {
+  #rpg-experience .rpg-choices {
+    align-self: center;
+    margin-right: 0;
+    margin-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+
+@media (orientation: portrait) {
+  .rpg-choices button:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 650px) and (orientation: portrait) {
+  #rpg-experience .rpg-gate h2 {
+    font-size: 1.25rem;
+    line-height: 1.15;
+    margin-bottom: 0.5rem;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  #rpg-experience .rpg-gate {
+    left: auto;
+    width: 40%;
+    padding-top: 2rem;
+  }
+
+  #rpg-experience .rpg-gate h2 {
+    font-size: 1.25rem;
+    line-height: 1.2;
+  }
+}
+
+#rpg-experience [role="application"] {
+  touch-action: pan-y pinch-zoom;
+}

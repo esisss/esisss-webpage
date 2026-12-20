@@ -20,13 +20,18 @@
 	"contact.title": "Trabajemos juntos!",
 	"contact.text": "Si estás interesado en colaborar, tienes una oportunidad laboral o simplemente quieres saludar, no dudes en contactarme. Estoy abierto a nuevas aventuras y siempre dispuesto a conectar con otros profesionales del mundo tech.",
 	"contact.button": "Contáctame",
+	"gate.kicker": "Elige tu camino",
+	"gate.title": "¿Cómo quieres explorar este portafolio?",
+	"gate.subtitle": "Sigue haciendo scroll para ver el portafolio clásico, o inicia la experiencia RPG interactiva con Ralof.",
+	"gate.classicCta": "Continuar con portafolio clásico",
+	"gate.rpgCta": "Iniciar experiencia RPG interactiva",
 	"rpg": {
 		"mobileHint": "Toca la pantalla para continuar",
 		"desktopHint": "Presiona enter o haz clic en cualquier parte para continuar",
 		"restart": "Comenzar de nuevo",
 		"intro": {
 			"speaker": "Ralof",
-			"text": "Eh... otro viajero en estas aguas oscuras. Bienvenido, bienvenido. Perdona si miro hacia atrás de vez en cuando... tuve un pequeño inconveniente con los guardias del fuerte. Nada grave. Afortunadamente no saben nadar. ¿Qué te trae a estas tierras olvidadas?",
+			"text": "Ah... eres tú de nuevo. Bienvenido de vuelta, viajero. Las aguas siguen igual de frías y los guardias siguen igual de malos para nadar. ¿Qué te trae esta vez a estas tierras olvidadas?",
 			"options": [
 				{ "id": "who_are_you", "label": "¿Quién eres tú?" },
 				{ "id": "the_fort", "label": "¿Qué es ese fuerte en la montaña?" },
