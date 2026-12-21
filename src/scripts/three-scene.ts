@@ -288,7 +288,11 @@ if (canvas) {
 		camera,
 		atmosphere,
 	);
-
+	if (import.meta.env.DEV) {
+		import("./createMistPanel")
+			.then(({ createMistPanel }) => createMistPanel(atmosphere.settings))
+			.catch((error) => console.error("Failed to load the mist panel:", error));
+	}
 
 	let pointerInitialized = false;
 
