@@ -149,7 +149,7 @@ export async function createMountains(
 		),
 	);
 
-	applyMoonRim(farMountains, 0.05);
-	applyMoonRim(midMountains, 0.025);
+	applyMoonRim(farMountains, { rim: 0.05 });
+	applyMoonRim(midMountains, { rim: 0.12 });
 	return { farMountains, midMountains };
 }

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { moonPosition } from "./createSky";
+import { moonGlow, moonPosition } from "./createSky";
 import type { MistSettings } from "./mistSettings";
 
 export function createMistLighting({ tint }: MistSettings) {
@@ -8,16 +8,19 @@ export function createMistLighting({ tint }: MistSettings) {
     mistTint: { value: tint },
     moonlight: { value: 1 },
     moon: { value: moonPosition },
+    moonColor: { value: moonGlow },
     lamp: { value: new THREE.Vector3() },
     lampColor: { value: new THREE.Color() },
     warmth: { value: 0 },
   };
 }
 
-// The moon lights a broad column along the same bearing as its reflection.
+// The moon hangs high, so its light fades away from it in every direction. A
+// column down to the water would look like headlights behind the mist.
 // The lantern only scatters in mist physically close to the boat.
 export const mistLighting = `
 uniform vec3 moon;
+uniform vec3 moonColor;
 uniform vec3 lamp;
 uniform vec3 lampColor;
 uniform float warmth;
@@ -27,13 +30,11 @@ uniform float moonlight;
 const vec3 neutralTint = vec3(0.41, 0.50, 0.535);
 
 vec3 scatteredLight(vec3 point, float detail) {
-  vec2 bearing = normalize(moon.xz - cameraPosition.xz);
-  vec2 ray = normalize(point.xz - cameraPosition.xz);
-  float angle = dot(ray, vec2(-bearing.y, bearing.x));
-  float silver = 0.19*exp(-42.0*angle*angle) + 0.11*exp(-240.0*angle*angle);
+  float facing = max(dot(normalize(point - cameraPosition), normalize(moon - cameraPosition)), 0.0);
+  float silver = 0.02 + 0.13*pow(facing, 9.0);
   vec3 delta = point - lamp;
   // Fog droplets scatter every wavelength alike, unlike blue-tinted smoke.
-  vec3 light = vec3(0.78,0.87,0.90)*silver*moonlight;
+  vec3 light = moonColor*silver*moonlight;
   float r2 = dot(delta, delta);
   if (warmth > 0.0 && r2 < 676.0) {
     // Forward scattering peaks when the lantern is behind the moving wisp.

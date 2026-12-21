@@ -49,10 +49,10 @@ void main() {
   // Light passes through best where the moon stands right behind the mist.
   float relief = billow - cloudsLevel(p + vec2(0.12, 0.22), level + 0.5).r;
   float facing = max(dot(normalize(world - cameraPosition), normalize(moon - cameraPosition)), 0.0);
-  float halo = 0.13 * pow(facing, 12.0) + 0.2 * pow(facing, 70.0);
+  float halo = 0.12 * pow(facing, 9.0) + 0.06 * pow(facing, 40.0);
   vec3 tint = vec3(0.33, 0.405, 0.435) * mistTint / neutralTint;
   tint *= clamp(1.0 + 0.45 * relief + 0.1 * veil, 0.75, 1.3);
-  tint += vec3(0.80, 0.86, 0.87) * halo * moonlight * clamp(1.0 + 0.8 * relief, 0.5, 1.5);
+  tint += moonColor * halo * moonlight * clamp(1.0 + 0.8 * relief, 0.5, 1.5);
   gl_FragColor = vec4(tint, min(density, 0.85));
 }
 `;

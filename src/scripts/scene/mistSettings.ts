@@ -31,7 +31,7 @@ export function createMistSettings() {
     passing: 1,
     speed: 1.65,
     tint: { r: 0.41, g: 0.5, b: 0.535 },
-    moonlight: 1.3,
+    moonlight: 0.95,
     lantern: 0.6,
   };
 }

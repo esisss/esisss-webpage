@@ -1,6 +1,6 @@
 import * as THREE from "three";
 
-import { moonlight, moonPosition } from "./createSky";
+import { moonGlow, moonPosition } from "./createSky";
 
 export interface SceneLighting {
 	lightingGroup: THREE.Group;
@@ -13,14 +13,14 @@ export function createLighting(): SceneLighting {
 	const lightingGroup = new THREE.Group();
 
 	// HemisphereLight: Ambient illumination simulating sky and ground bounce
-	const skyColor = 0xc9d6e3; // Cool blue-white overcast sky
-	const groundColor = 0x4a5568; // Dark gray bounced light from mountains
+	const skyColor = 0xa4c4d4; // Cool teal night sky
+	const groundColor = 0x4f463e; // Warm bounce that opens up the dark wood
 	const intensity = 3;
 	const hemiLight = new THREE.HemisphereLight(skyColor, groundColor, intensity);
 	lightingGroup.add(hemiLight);
 
 	// DirectionalLight: Moon-tinted key light
-	const dirLight = new THREE.DirectionalLight(moonlight, 0.3);
+	const dirLight = new THREE.DirectionalLight(moonGlow, 0.3);
 	dirLight.position.copy(moonPosition);
 	dirLight.target.position.set(-8, -9.25, 75);
 	lightingGroup.add(dirLight.target);

@@ -38,7 +38,7 @@ export async function createOldCastle(
     }
   });
 
-  applyMoonRim(castle, 0.48);
+  applyMoonRim(castle, { rim: 0.48 });
 
   // Add simple emissive medieval windows sized from castle bounds,
   // so they remain visible regardless of model scale.

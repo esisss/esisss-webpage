@@ -314,7 +314,7 @@ if (canvas) {
 	// 4. Build Static Layers First
 
 	// Sky Layer
-	const sky = createSky();
+	const sky = createSky(atmosphere.grain);
 	scene.add(sky);
 
 	// Lake Foreground (procedural water shader)
@@ -504,7 +504,7 @@ if (canvas) {
 		}
 
 		if (typeof sky.userData.update === "function") {
-			sky.userData.update(camera);
+			sky.userData.update(delta, camera);
 		}
 
 		atmosphere.update(delta, camera, getPointerTarget());

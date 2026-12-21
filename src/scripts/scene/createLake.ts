@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 
 import type { BoatController } from "./createBoat";
-import { moonlight, moonPosition } from "./createSky";
+import { moonGlow, moonPosition } from "./createSky";
 import { lakeLevel, swellShader } from "./lakeSurface";
 import { glowLayer, mirrorMistLayer } from "./renderLayers";
+import { softClip } from "./softClip";
 
 const contactShader = `
 uniform sampler2D hullProfile;
@@ -51,6 +52,7 @@ void main() {
 `;
 
 const fragmentShader = `
+${softClip}
 ${contactShader}
 ${waveShader}
 uniform sampler2D tDiffuse;
@@ -138,22 +140,22 @@ void main() {
   vec3 mirror = 0.56 * texture2D(tDiffuse, uv).rgb + 0.22 * (
     texture2D(tDiffuse, uv + blur).rgb + texture2D(tDiffuse, uv - blur).rgb);
   float horizon = 1.0 - smoothstep(0.025, 0.39, view.y);
-  vec3 deep = mix(vec3(0.024,0.059,0.079), vec3(0.068,0.126,0.138), cloudy);
-  vec3 sky = vec3(0.115,0.21,0.285) + min(mirror, vec3(1.0)) * 0.78;
+  vec3 deep = mix(vec3(0.014,0.045,0.062), vec3(0.036,0.088,0.106), cloudy);
+  vec3 sky = vec3(0.05,0.115,0.155) + min(mirror, vec3(1.0)) * 0.78;
   float clarity = 1.0 - 0.27*cloudy;
   vec3 water = mix(deep, sky, clarity * (0.10 + 0.81*fresnel));
   water += min(mirror, vec3(1.0)) * 0.39 * clarity * (1.0-fresnel);
 
   // Unresolved capillary waves broaden the reflected light in the distance.
-  float sparkle = noise(vec2(2.4*q.x, 12.0*q.y - 3.1*wind));
+  float sparkle = noise(vec2(1.5*q.x, 12.0*q.y - 3.1*wind));
   float micro = noise(vec2(1.16*q.x - t, 6.4*q.y + 0.94*q.x + wind));
   water += vec3(0.03, 0.057, 0.078) * (micro + 0.55*sparkle) * chop
            * (1.0-smoothstep(0.085,0.32,footprint));
-  vec2 facet = tilt + vec2(0.022, 0.19)*sparkle*(1.0-smoothstep(0.06,0.3,footprint));
+  vec2 facet = tilt * vec2(0.62, 1.0) + vec2(0.012, 0.19)*sparkle*(1.0-smoothstep(0.06,0.3,footprint));
   vec3 reflected = reflect(-view, normalize(vec3(-facet.x, 1.0, -facet.y)));
   vec3 moonDir = normalize(moon - world);
   float silver = highlight(reflected, moonDir, vec2(0.021, 0.091 + 0.115*horizon));
-  water += clarity * moonColor * silver * 1.38;
+  water += clarity * moonColor * silver * 2.0;
 
   // The ridge hides the mirrored castle. Pick up its distant window light
   // on shallow wave facets just below the shoreline.
@@ -167,17 +169,17 @@ void main() {
       float offset = length(normalize(-view.xz) - bearing + vec2(0.009*shimmer + 0.04*tilt.x, 0.0));
       amber += exp(-offset*offset*32000.0);
     }
-    water += vec3(1.0, 0.47, 0.11) * amber * distanceFade * smoothstep(-0.2, 0.42, shimmer);
+    water += vec3(1.7, 0.72, 0.12) * amber * distanceFade * smoothstep(-0.2, 0.42, shimmer);
   }
 
   vec3 toLamp = lamp - world;
   float falloff = 1.0 / (1.0 + 0.004 * dot(toLamp, toLamp));
   float gold = highlight(reflected, normalize(toLamp), vec2(0.041, 0.092));
-  water += clarity * vec3(1.0, 0.54, 0.14) * lampPower * falloff * gold;
+  water += clarity * vec3(1.0, 0.58, 0.15) * lampPower * falloff * gold * 1.7;
 
   water *= 1.0 - 0.62 * contact;
-  water += vec3(0.16, 0.28, 0.35) * smoothstep(0.045, 0.15, wakeSlope) * (0.52 + sparkle);
-  gl_FragColor = vec4(water, 1.0);
+  water += vec3(0.24, 0.38, 0.44) * smoothstep(0.03, 0.13, wakeSlope) * (0.52 + sparkle);
+  gl_FragColor = vec4(softClip(water), 1.0);
 }
 `;
 
@@ -209,7 +211,7 @@ export function createLake() {
         color: { value: null },
         time: { value: 0 },
         moon: { value: moonPosition },
-        moonColor: { value: moonlight },
+        moonColor: { value: moonGlow },
         windows: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
         windowCount: { value: 0 },
         lamp: { value: new THREE.Vector3() },

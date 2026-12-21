@@ -60,6 +60,9 @@ async function loadLampModel(loader: GLTFLoader) {
 			if (glass instanceof THREE.MeshPhysicalMaterial && glass.transmission > 0) {
 				glass.opacity *= 1 - glass.transmission * 0.6;
 				glass.transmission = 0;
+				// Lit from behind by the flame, the panes glow as a whole.
+				glass.emissive.set(0xffa540);
+				glass.emissiveIntensity = 1.6;
 			}
 		});
 
@@ -78,6 +81,7 @@ async function loadLampModel(loader: GLTFLoader) {
 		// const groundedBounds = new THREE.Box3().setFromObject(lampModel);
 		lampModel.position.y -= 0.5;
 		lampModel.position.z += 3;
+		applyMoonRim(lampModel, { rim: 0.1 });
 		return lampModel;
 	} catch (error) {
 		console.error("Failed to load lamp asset:", error);
@@ -93,7 +97,7 @@ export async function createBoat(
 
 	const gltf = await loader.loadAsync(boatUrl);
 	const boatModel = gltf.scene;
-	applyMoonRim(boatModel, 7.56, "backlight");
+	applyMoonRim(boatModel, { rim: 0.2, backlight: 3.6 });
 
 	const maxSide = 12;
 	const initialBounds = new THREE.Box3().setFromObject(boatModel);
@@ -132,7 +136,9 @@ export async function createBoat(
 	}
 
 	const fireLight = new THREE.PointLight(0xffd68a, 180, 70, 2);
-	fireLight.position.set(0, -1.3, 3);
+	const flamePosition = new THREE.Vector3(0, -1.3, 3);
+	// Lift the light above the flame so it also reaches over the rails.
+	fireLight.position.copy(flamePosition).setY(-0.1);
 
 	lampAnchor.add(fireLight);
 
@@ -150,7 +156,7 @@ export async function createBoat(
 		new THREE.CylinderGeometry(0.3, 0.3, 1, 14),
 		bulbMaterial,
 	);
-	bulbMesh.position.copy(fireLight.position);
+	bulbMesh.position.copy(flamePosition);
 	bulbMesh.renderOrder = 90;
 	lampAnchor.add(bulbMesh);
 
@@ -164,7 +170,7 @@ export async function createBoat(
 		toneMapped: false,
 	});
 	const glowSprite = new THREE.Sprite(glowMaterial);
-	glowSprite.position.copy(fireLight.position);
+	glowSprite.position.copy(flamePosition);
 	glowSprite.scale.set(4, 4, 1);
 	glowSprite.renderOrder = 89;
 	lampAnchor.add(glowSprite);
@@ -181,7 +187,7 @@ export async function createBoat(
 		fog: false,
 	});
 	const coreGlowSprite = new THREE.Sprite(coreGlowMaterial);
-	coreGlowSprite.position.copy(fireLight.position);
+	coreGlowSprite.position.copy(flamePosition);
 	coreGlowSprite.scale.set(1.15, 1.15, 1);
 	coreGlowSprite.renderOrder = 91;
 	lampAnchor.add(coreGlowSprite);
@@ -203,8 +209,8 @@ export async function createBoat(
 	const glowScaleMV = motionValue(2.2);
 	const glowOpacityMV = motionValue(0.75);
 
-	const fireCore = new THREE.Color(0xffd08a);
-	const fireHot = new THREE.Color(0xffefbe);
+	const fireCore = new THREE.Color(0xffc27e);
+	const fireHot = new THREE.Color(0xffde9f);
 	const fireTemp = new THREE.Color();
 
 	// Calmer anchored motion tuned to match gentler lake conditions
@@ -258,13 +264,13 @@ export async function createBoat(
 		repeat: Number.POSITIVE_INFINITY,
 	});
 
-	animate(glowScaleMV, [8.0, 8.7, 8.2, 8.9, 8.1, 8.6], {
+	animate(glowScaleMV, [10.4, 11.2, 10.6, 11.4, 10.5, 11.1], {
 		duration: 5,
 		ease: "easeInOut",
 		repeat: Number.POSITIVE_INFINITY,
 	});
 
-	animate(glowOpacityMV, [0.2, 0.25, 0.2], {
+	animate(glowOpacityMV, [0.3, 0.36, 0.3], {
 		duration: 5,
 		ease: "easeInOut",
 		repeat: Number.POSITIVE_INFINITY,
@@ -287,7 +293,7 @@ export async function createBoat(
 		const clear = 1 - veil * 0.85;
 		const halo = 1 - veil * 0.35;
 		bulbMaterial.color.copy(fireTemp);
-		bulbMaterial.opacity = (0.7 + glowOpacityMV.get() * 0.2) * clear;
+		bulbMaterial.opacity = (0.3 + glowOpacityMV.get() * 0.2) * clear;
 
 		glowMaterial.color.copy(fireTemp);
 		glowMaterial.opacity = glowOpacityMV.get() * halo;
@@ -297,7 +303,7 @@ export async function createBoat(
 
 		coreGlowMaterial.color.copy(fireTemp);
 		coreGlowMaterial.opacity = glowOpacityMV.get() * 0.72 * clear;
-		const coreScale = glowScale * 0.54;
+		const coreScale = glowScale * 0.42;
 		coreGlowSprite.scale.set(coreScale, coreScale, 1);
 	};
 

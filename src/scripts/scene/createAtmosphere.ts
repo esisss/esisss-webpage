@@ -425,7 +425,7 @@ void main() {
 `;
 
 export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRenderer) {
-  scene.fog = new THREE.FogExp2(0x656e78, 0.00157);
+  scene.fog = new THREE.FogExp2(0x7892a0, 0.0026);
   // Rendered apart from the scene, at reduced resolution. See MistPass.
   const mistScene = new THREE.Scene();
   const mirrorGroup = new THREE.Group();
@@ -615,6 +615,7 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     mistScene,
     mirrorGroup,
     depth,
+    grain: shared.grain,
     setWindows,
     setWarmLight,
     setWindSize,
