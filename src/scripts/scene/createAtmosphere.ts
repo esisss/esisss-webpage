@@ -612,7 +612,6 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
   }
 
   return {
-    settings,
     mistScene,
     mirrorGroup,
     depth,

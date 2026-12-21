@@ -1,6 +1,6 @@
 export type MistSettings = ReturnType<typeof createMistSettings>;
 
-// The look of the mist in one place. The development panel edits it live.
+// The look of the mist in one place.
 export function createMistSettings() {
   return {
     // Mantle on the lake, in world units above the water.
