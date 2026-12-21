@@ -7,6 +7,7 @@ import { bankWind, createMistWind, mistWind } from "./createMistWind";
 import { createSurfaceMist } from "./createSurfaceMist";
 import { lakeLevel, swellShader } from "./lakeSurface";
 import { createMistLighting, mistLighting } from "./mistLighting";
+import { createMistSettings } from "./mistSettings";
 import { mirrorMistLayer } from "./renderLayers";
 import { createSceneDepth, softOcclusion } from "./sceneDepth";
 
@@ -43,6 +44,8 @@ uniform float softness;
 // Noise cells across the plane, sized so billows stay rounded in the world.
 uniform vec2 cells;
 uniform vec2 extent;
+uniform float bankDensity;
+uniform float passing;
 ${mistNoise}
 ${mistLighting}
 #ifndef INTERACTIVE_MIST
@@ -58,8 +61,23 @@ ${mistWind}
 #ifdef AIR_MIST
 ${bankWind}
 #endif
+uniform float airWake;
 #ifdef LOWER_MIST
 uniform int plumes;
+uniform int mantleSteps;
+uniform float waveTime;
+// Above this height the mantle has no mist to look for.
+uniform float ceiling;
+uniform float thickness;
+uniform float waves;
+uniform float billows;
+uniform float mantleDensity;
+uniform float farDensity;
+uniform float wisps;
+uniform float hullDip;
+uniform float furrow;
+uniform float eddies;
+uniform float eddyHeight;
 #endif
 #endif
 varying vec2 vUv;
@@ -108,6 +126,27 @@ vec2 turbulence(vec2 xz, float height) {
                      + time * vec2(-0.045, 0.03), 0.0).ba * 1.5;
 }
 
+#ifdef LOWER_MIST
+// Height of the mantle above the lake. Its billows are longer in depth, or the
+// low viewpoint would squash them into streaks. Warped swells travel toward the camera
+// like water, and the billows riding on them keep it a gas.
+float mantleTop(vec2 p, vec2 span, float level) {
+  vec2 warp = cloudsLevel(p * vec2(0.045, 0.036) + time * vec2(-0.008, 0.006), 0.0).ba;
+  const vec3 pitch = vec3(0.35, 0.56, 0.90);
+  vec3 phase = vec3(dot(p, vec2(0.08, 0.34)), dot(p, vec2(-0.22, 0.51)), dot(p, vec2(0.41, 0.80)))
+             + vec3(4.4*warp.x, 5.0*warp.y, 6.0*(warp.x + warp.y)) - waveTime * vec3(0.34, 0.46, 0.62);
+  vec3 crests = 0.5 + 0.5 * sin(phase);
+  // Swells narrower than a pixel settle to their average height.
+  vec3 seen = exp(-0.5 * span.y * span.y * pitch * pitch);
+  float swell = dot(mix(vec3(0.375), crests * crests, seen), vec3(0.52, 0.34, 0.2));
+  float billow = cloudsLevel(p * vec2(0.21, 0.105) + time * vec2(-0.045, -0.02) + warp * 0.8, level).r;
+  float top = thickness + swell * waves * (1.0 + 0.76 * warp.y) + billows * billow;
+  // It hugs the hull of the boat without spilling over the side.
+  vec2 boat = (p - vec2(-8.0, 75.0)) / vec2(19.0, 10.0);
+  return top * (1.0 - hullDip * exp(-dot(boat, boat)));
+}
+#endif
+
 // The wake reads as mist pushed aside: thin along the stroke, piled up beside it.
 float clearing(float change) {
   // Exponential thinning never bottoms out, which keeps soft hole edges.
@@ -127,52 +166,99 @@ void main() {
   if (visibility <= 0.0) discard;
 #endif
 #ifdef LOWER_MIST
-  // A continuous veil below the hull, with long wisps crossing the reflections.
-  // It lies on the lake itself, so parallax carries it along with the water.
+  // A heavy mantle lies on the lake itself, so parallax carries it along with
+  // the water. Its top rolls in slow swells and the cursor presses into it.
   vec3 ray = world - cameraPosition;
-  float reach = (${lakeLevel} + 0.6 - cameraPosition.y) / min(ray.y, -0.01);
+  float slope = max(-ray.y, 0.01);
+  float reach = (cameraPosition.y - ${lakeLevel} - 1.2) / slope;
   vec2 sheet = (cameraPosition + ray * reach).xz;
-  // Hide the sheet behind the hull, at its own distance and not the quad's.
-  visibility = smoothstep(0.0, 1.1, distanceAtCell(gl_FragCoord.xy) - reach / gl_FragCoord.w);
-  vec2 current = sheet * vec2(0.085, 0.05) - vec2(time*0.07, -time*0.012);
-  // Longer cells in depth offset the foreshortening, which would otherwise
-  // squash every billow into a brush stroke.
-  float level = max(1.6, cloudLevel(fwidth(current)));
-  vec4 drift = cloudsLevel(current*0.43 + vec2(time*0.013, 5.2), level);
-  // Fray the rims of the wake with the same air that shapes the veil.
-  vec2 frayed = sheet + drift.ba * 1.1 + drift.rg * 0.7;
-  vec4 wind = windAt(frayed);
-  current -= wind.rg * wind.b / (1.0 + length(wind.rg) / 1.2) * vec2(0.085, 0.05);
-  // Moonlight comes from beyond the lake: it catches the near walls of the
-  // furrow and leaves the far ones in shade, which gives the wake its depth.
-  vec4 beyond = windAt(frayed + vec2(0.3, -1.7));
-  float wall = clamp(wind.a * wind.b - beyond.a * beyond.b, -0.4, 0.4);
-  current += vec2(drift.b, drift.a) * 0.8;
-  float ribbon = cloudsLevel(current, level).r;
-  float ridge = ribbon - cloudsLevel(current + vec2(0.05,-0.26), level + 0.5).r;
-  float side = smoothstep(0.15, 0.95, abs(screen.x));
-  float low = smoothstep(0.39 - 0.06*side, 0.65, -screen.y + 0.085*drift.g);
-  // A thin layer reaches past the boat so the wake can recede into the lake.
-  low = max(low, 0.34 * (1.0 - smoothstep(52.0, 82.0, reach / gl_FragCoord.w)));
-  float wisps = smoothstep(-0.34, 0.52, ribbon + 0.32*drift.g);
-  float fringe = low * (0.21 + 0.44*wisps + 0.08*side);
-  fringe *= clearing(wind.a * wind.b);
-  vec3 veilTint = vec3(0.41, 0.50, 0.535);
-  float alpha = saturateDensity(fringe, 0.72) * visibility;
-  vec3 light = alpha * (veilTint * clamp(1.0 + 0.26*ridge + 0.5*wall, 0.74, 1.25)
-                        + scatteredLight(world, ribbon));
-  // Rolled-up mist stands above the lake. Cross it at several heights, from
-  // the water up, so the eddies hide each other and shift with parallax.
+  vec2 span = fwidth(sheet);
   float behind = distanceAtCell(gl_FragCoord.xy);
+  vec4 drift = cloudsLevel(sheet * vec2(0.037, 0.022) + vec2(time*-0.017, 5.2), 0.0);
+  // Fray the rims of the wake with the same air that shapes the mantle, and
+  // read them slightly blurred: a crisp rim would look like spilled liquid.
+  float blur = max(log2(float(textureSize(windMap, 0).y) / 74.0) + 0.35, 0.0);
+  vec2 fray = drift.ba * 1.3 + drift.rg * 0.9;
+  vec4 wind = windAt(sheet + fray, blur);
+  vec2 dragged = wind.rg * wind.b / (1.0 + length(wind.rg) / 2.2);
+  float thin = ceiling / float(mantleSteps);
+  float mantleLevel = max(cloudLevel(span * vec2(0.21, 0.105)),
+                          cloudLevel(vec2(0.05 * thin * length(ray.xz) / slope)));
+  float wispLevel = max(cloudLevel(span * vec2(0.46, 0.25)),
+                        cloudLevel(vec2(0.12 * thin * length(ray.xz) / slope)));
+  // Moonlight comes from beyond the lake and catches the slopes facing it.
+  vec2 moonward = normalize(moon.xz - sheet) * 1.8;
+  float facing = mantleTop(sheet - dragged, span, mantleLevel)
+               - mantleTop(sheet - dragged + moonward, span, mantleLevel);
+  // Looking along the lake crosses far more mist than looking down on it.
+  float path = min(length(ray) / slope, 4.2) * thin;
+  // Distance from the camera between the top and bottom of a slice.
+  float stretch = thin / slope / gl_FragCoord.w;
+  // Its relief melts into the haze first. The mantle itself only thins out, or
+  // the lights reflected behind the boat would look cut out of the mist.
+  float away = reach / gl_FragCoord.w;
+  // Far water also takes the darker shade of the banks beyond it and thins out
+  // toward them, which keeps the waterline from showing as a straight edge.
+  float haze = smoothstep(80.0, 240.0, away);
+  float density = mantleDensity * mix(1.0, farDensity, smoothstep(48.0, 122.0, away))
+                * (1.0 - 0.75 * haze * haze);
+  float relief = 1.0 - 0.85 * smoothstep(42.0, 88.0, away);
+  vec3 veilTint = mistTint * (1.0 - 0.2 * haze);
+  vec3 light = vec3(0.0);
+  float clear = 1.0;
+  for (int i = 0; i < mantleSteps; i++) {
+    float height = ceiling - thin * (float(i) + 0.5);
+    float center = (cameraPosition.y - ${lakeLevel} - height) / slope / gl_FragCoord.w;
+    // Count and sample only the part of the slice in front of the hull.
+    // Cutting whole slices against it would comb the wood with stripes.
+    float front = clamp((behind - center) / max(stretch, 1.1) + 0.5, 0.0, 1.0);
+    if (front <= 0.0) break;
+    float along = (center - 0.5 * (1.0 - front) * stretch) * gl_FragCoord.w;
+    height = cameraPosition.y - ${lakeLevel} - along * slope;
+    vec3 point = cameraPosition + ray * along;
+    // Following the ray halfway gives the furrow walls, yet keeps the water
+    // at its bottom in view from this low.
+    if (plumes > 0) wind = windAt(mix(sheet, point.xz, 0.5) + fray, blur);
+    float pressed = wind.a * wind.b;
+    // Gas this heavy sinks under the gust, piles up beside it and sends slow
+    // rings outward. They follow the fading rim of the disturbed air.
+    float sink = pressed < 0.0 ? exp(pressed * 4.0 * furrow) : 1.0 + 1.1 * pressed * furrow;
+    float rings = 0.6 * furrow * sin(15.0 * wind.b + 2.1 * time) * wind.b * (1.0 - wind.b);
+    float top = mantleTop(point.xz - dragged, span, mantleLevel) * sink + rings;
+    // Its weight settles at the bottom, while fine wisps that change with
+    // height shred the upper part into vapor.
+    float below = top - height;
+    if (below < -1.3) continue;
+    vec2 q = (point.xz - dragged) * vec2(0.46, 0.25) + height * vec2(0.34, -0.27)
+           + time * vec2(-0.075, 0.035);
+    float wisp = cloudsLevel(q, wispLevel).g;
+    below += wisp * wisps * (0.7 + 0.45 * height);
+    float body = smoothstep(0.0, 2.0, below);
+    if (body <= 0.0) continue;
+    body *= front;
+    float cover = 1.0 - exp(-body * path * density);
+    // Crests glow and the folds between them keep their shade.
+    float crest = smoothstep(0.1, 0.77, height / ceiling);
+    // Light passes through the thin rims and dies out inside the gas.
+    float rim = exp(-1.1 * max(below, 0.0));
+    float shade = clamp(0.66 + 0.34*crest + 0.3*rim + 0.22*facing + 0.16*wisp, 0.55, 1.38);
+    vec3 tone = veilTint * mix(0.98, shade, relief)
+              + scatteredLight(point, 0.6 * facing * relief) * (0.5 + 0.5*crest) * (1.0 - 0.3 * haze);
+    light += clear * cover * tone;
+    clear *= 1.0 - cover;
+  }
+  float alpha = 1.0 - clear;
+  // Rolled-up mist stands above the mantle. Cross it at several heights, from
+  // its top up, so the eddies hide each other and shift with parallax.
   // Two slices see the lake this far apart. Finer detail would show as copies,
   // and dithering them instead would leave a visible hatching in the mist.
-  float gap = 3.0 / float(max(plumes, 1)) * length(ray.xz) / max(-ray.y, 0.01);
+  float gap = eddyHeight / float(max(plumes, 1)) * length(ray.xz) / max(-ray.y, 0.01);
   float soft = clamp(log2(gap * float(textureSize(windMap, 0).y) / 74.0) + 1.0, 1.5, 4.5);
   float grainLevel = max(cloudLevel(fwidth(sheet * vec2(0.36, 0.27))), cloudLevel(vec2(0.2 * gap)));
   for (int i = 0; i < plumes; i++) {
     float lift = (float(i) + 0.5) / float(plumes);
-    float height = 0.4 + 3.0 * lift;
-    float along = (${lakeLevel} + height - cameraPosition.y) / min(ray.y, -0.01);
+    float height = 0.4 + eddyHeight * lift;
+    float along = (${lakeLevel} + 0.31 * ceiling + height - cameraPosition.y) / min(ray.y, -0.01);
     vec3 point = cameraPosition + ray * along;
     // Turbulence turns with height and place, so no two eddies climb alike
     // and none of them rises as a straight column.
@@ -191,10 +277,10 @@ void main() {
     float thick = smoothstep(0.0, 0.2, gathered);
     float body = smoothstep(0.0, 0.62, puff + 0.95 * thick - 0.28 - 0.62 * lift * (1.3 - thick));
     body *= thick * (1.0 - 0.6 * lift);
-    body *= smoothstep(0.0, 1.1, behind - along / gl_FragCoord.w);
+    body *= clamp((behind - along / gl_FragCoord.w) / max(gap, 1.1) + 0.5, 0.0, 1.0);
     vec4 moonward = windAt(foot + vec2(0.3, -1.2), spread);
     float lit = clamp(gathered - moonward.a * moonward.b, -0.3, 0.3);
-    float cover = 1.0 - exp(-body * 4.0 / float(plumes));
+    float cover = 1.0 - exp(-body * 4.0 * eddies / float(plumes));
     vec3 tone = veilTint * (0.94 + 0.2*lift + 0.6*lit + 0.22*puff) + scatteredLight(point, puff);
     light = mix(light, tone, cover);
     alpha = mix(alpha, 1.0, cover);
@@ -298,8 +384,9 @@ void main() {
   // Compressed mist gathers at the surface instead of leaking through it.
   density *= smoothstep(0.0, mix(2.1, 1.15, surfaceMist) * (1.0 + 0.44*fog.y), clearance);
 #endif
+  density *= foreground > 0.0 ? passing : bankDensity;
 #ifndef MIRROR
-  density *= clearing(change);
+  density *= clearing(change * airWake);
 #endif
 #ifdef MIRROR
   // The lake mirror sees the same banks from below. Keep the water dark.
@@ -320,6 +407,7 @@ void main() {
     }
   }
 #endif
+  tint *= mistTint / neutralTint;
   // Folds facing the moon catch its light and shade the ones behind them.
   tint *= clamp(1.0 + 0.5*fog.z, 0.72, 1.3);
   tint += scatter * clamp(1.0 + 0.9*fog.z, 0.5, 1.6);
@@ -342,7 +430,8 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
   const mirrorGroup = new THREE.Group();
   const depth = createSceneDepth();
   const wind = createMistWind(renderer);
-  const lighting = createMistLighting();
+  const settings = createMistSettings();
+  const lighting = createMistLighting(settings);
   const shared = {
     ...lighting,
     ...depth,
@@ -351,6 +440,22 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     aspect: { value: 1 },
     ...wind.maps,
     plumes: { value: 0 },
+    mantleSteps: { value: 16 },
+    waveTime: { value: 0 },
+    ceiling: { value: 0 },
+    thickness: { value: 0 },
+    waves: { value: 0 },
+    billows: { value: 0 },
+    mantleDensity: { value: 0 },
+    farDensity: { value: 0 },
+    wisps: { value: 0 },
+    hullDip: { value: 0 },
+    furrow: { value: 0 },
+    eddies: { value: 0 },
+    eddyHeight: { value: 0 },
+    airWake: { value: 0 },
+    bankDensity: { value: 0 },
+    passing: { value: 0 },
     windows: { value: Array.from({ length: 4 }, () => new THREE.Vector3()) },
     windowCount: { value: 0 },
   };
@@ -430,6 +535,7 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
   let plumeSteps = 14;
   function setWindSize(size: number) {
     wind.setSize(size);
+    shared.mantleSteps.value = size < 120 ? 7 : size < 160 ? 10 : 16;
     plumeSteps = size < 120 ? 7 : size < 160 ? 10 : 14;
   }
 
@@ -452,7 +558,27 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     const front = Math.sin(phase - 1.1 + 0.19 * ndc.y);
     const band = Math.exp(-(((ndc.y + 0.25) * 1.42) ** 2));
     const thickness = 0.54 + 0.1 * Math.sin(t * 0.117);
-    return THREE.MathUtils.smoothstep(front, 0.28, 0.97) * thickness * band;
+    return THREE.MathUtils.smoothstep(front, 0.28, 0.97) * Math.min(thickness * settings.passing, 1) * band;
+  }
+
+  function applySettings() {
+    const { thickness, waves, billows } = settings;
+    // Follows the highest crests, so the slices never waste steps on clear air.
+    shared.ceiling.value = Math.max(0.77 + thickness + 0.95 * waves + 0.55 * billows, 1);
+    shared.thickness.value = thickness;
+    shared.waves.value = waves;
+    shared.billows.value = billows;
+    shared.mantleDensity.value = settings.density;
+    shared.farDensity.value = settings.farDensity;
+    shared.wisps.value = settings.wisps;
+    shared.hullDip.value = settings.hullDip;
+    shared.furrow.value = settings.furrow;
+    shared.eddies.value = settings.eddies;
+    shared.eddyHeight.value = settings.eddyHeight;
+    shared.airWake.value = settings.airWake;
+    shared.bankDensity.value = settings.banks;
+    shared.passing.value = settings.passing;
+    shared.moonlight.value = settings.moonlight;
   }
 
   function update(
@@ -463,12 +589,14 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
     camera.getWorldPosition(fringe.position);
     fringe.position.z -= 14;
     fringe.position.y -= 5;
-    shared.time.value += delta;
+    applySettings();
+    shared.time.value += delta * settings.speed;
+    shared.waveTime.value += delta * settings.speed * settings.waveSpeed;
     shared.aspect.value = camera.aspect;
     if (warmLight?.visible) {
       warmLight.getWorldPosition(shared.lamp.value);
       shared.lampColor.value.copy(warmLight.color);
-      shared.warmth.value = Math.min(warmLight.intensity / 650, 1.15);
+      shared.warmth.value = Math.min(warmLight.intensity / 650, 1.15) * settings.lantern;
     } else {
       shared.warmth.value = 0;
     }
@@ -480,6 +608,7 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
   }
 
   return {
+    settings,
     mistScene,
     mirrorGroup,
     depth,

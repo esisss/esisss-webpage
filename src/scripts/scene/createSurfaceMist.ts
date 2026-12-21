@@ -50,7 +50,7 @@ void main() {
   float alpha = amount * feather * (0.74*bank + 0.26*veil) * (0.78 + 0.53*folds);
   float compression = max(0.0, 1.0 + wind.a * wind.b * 1.2);
   vec3 scatter = scatteredLight(vec3(lakeXZ.x, ${lakeLevel} + 0.48, lakeXZ.y), folds);
-  gl_FragColor = vec4(vec3(0.51,0.61,0.65) + 0.07*drift + scatter, min(alpha*compression, 0.85) * occlusion(1.0));
+  gl_FragColor = vec4((vec3(0.51,0.61,0.65) + 0.07*drift) * mistTint / neutralTint + scatter, min(alpha*compression, 0.85) * occlusion(1.0));
 }
 `;
 

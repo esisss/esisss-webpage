@@ -97,7 +97,8 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
 
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
-  const lake = new THREE.Plane(new THREE.Vector3(0, 1, 0), -lakeLevel);
+  // The cursor touches the mist resting on the water, not the water itself.
+  const lake = new THREE.Plane(new THREE.Vector3(0, 1, 0), -lakeLevel - 1.4);
   const hit = new THREE.Vector3();
   const farRow = lakeAir.y + 6;
 

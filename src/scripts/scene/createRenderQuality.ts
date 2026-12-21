@@ -6,7 +6,7 @@ const levels = [
     pixelBudget: Infinity,
     reflectionHz: 0,
     windSize: 160,
-    mistPixels: 240_000,
+    mistPixels: 480_000,
     samples: 4,
   },
   {
