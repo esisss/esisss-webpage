@@ -25,7 +25,8 @@ vec3 scatteredLight(vec3 point, float detail) {
   float angle = dot(ray, vec2(-bearing.y, bearing.x));
   float silver = 0.19*exp(-42.0*angle*angle) + 0.11*exp(-240.0*angle*angle);
   vec3 delta = point - lamp;
-  vec3 light = vec3(0.69,0.87,1.0)*silver;
+  // Fog droplets scatter every wavelength alike, unlike blue-tinted smoke.
+  vec3 light = vec3(0.78,0.87,0.90)*silver;
   float r2 = dot(delta, delta);
   if (warmth > 0.0 && r2 < 676.0) {
     // Forward scattering peaks when the lantern is behind the moving wisp.
