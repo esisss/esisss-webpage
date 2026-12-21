@@ -296,7 +296,6 @@ void main() {
   // Signed change in density, and how far the air dragged this wisp.
   float change = 0.0;
   float gathered = 0.0;
-  float relight = 0.0;
   vec3 pull = vec3(0.0);
 #ifdef INTERACTIVE_MIST
   // The gust runs over the lake at this bank's own depth. Bending and
@@ -315,14 +314,11 @@ void main() {
 #ifdef AIR_MIST
   // The standing sheet stirs the banks behind the boat, each a bit apart.
   vec2 above = onBankAir(world) + fog.yz * vec2(2.4, 2.0);
-  vec4 air = airAt(above);
+  vec4 air = airAt(above, 1.5);
   if (air.b > 0.004) {
-    vec4 moonward = airAt(above + vec2(0.7, 1.1));
     float stirred = air.a * air.b;
-    relight = clamp(stirred - moonward.a * moonward.b, -0.35, 0.35);
     // Several banks thin out along one sightline, so each gives up a little.
-    change += stirred * (stirred < 0.0 ? 0.5 : 0.8);
-    gathered += max(stirred, 0.0);
+    change += stirred * 0.5;
     vec2 swept = air.rg / (1.0 + length(air.rg) / 2.6);
     pull += vec3(swept, 1.0) * air.b;
   }
@@ -414,7 +410,7 @@ void main() {
   tint += scatter * clamp(1.0 + 0.9*fog.z, 0.5, 1.6);
 #ifndef MIRROR
   // Rolled-up mist is denser and catches more moonlight.
-  tint *= 1.0 + 0.25 * gathered + 0.4 * relight;
+  tint *= 1.0 + 0.25 * gathered;
 #endif
   if (foreground > 0.0) {
     tint *= vec3(0.72,0.74,0.755);

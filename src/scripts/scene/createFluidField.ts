@@ -9,6 +9,14 @@ export interface FluidPlane {
   height: number;
   /** Half width of the path that the cursor opens. */
   stroke: number;
+  /** How hard the cursor pushes. Wide strokes add up, so they need less. */
+  push: number;
+  /** How much the flow rolls into eddies, from still (0) to liquid (1). */
+  swirl: number;
+  /** Share of the speed lost each second. */
+  drag: number;
+  /** Top speed, in world units per second. */
+  pace: number;
 }
 
 const common = `
@@ -21,6 +29,9 @@ uniform vec2 cursor;
 uniform vec2 stroke;
 uniform float strokeWidth;
 uniform float force;
+uniform float swirl;
+uniform float drag;
+uniform float pace;
 uniform float dt;
 uniform float clock;
 uniform bool reset;
@@ -59,8 +70,8 @@ void main() {
   vec2 v = vec2(0.0);
   if (!reset) {
     vec2 prev = texture2D(flow, coord).xy;
-    v = texture2D(flow, backtrace(prev)).xy * exp(-1.05 * dt);
-    v += confinement() * dt * 5.0;
+    v = texture2D(flow, backtrace(prev)).xy * exp(-drag * dt);
+    v += confinement() * dt * 5.0 * swirl;
   }
   // Sweep a narrow edge along the stroke, parting the mist on both sides.
   float distanceMoved = length(stroke);
@@ -82,8 +93,8 @@ void main() {
   // Curl of a moving stream function, strongest in already disturbed air.
   vec2 p = coord * size * 0.7 + clock * vec2(-0.7, 0.43);
   vec2 curl = vec2(sin(p.x)*cos(p.y), -cos(p.x)*sin(p.y));
-  v += curl * min(length(v), 9.0) * dt * 1.45;
-  gl_FragColor = vec4(v / max(1.0, length(v) / 14.0), 0.0, cut);
+  v += curl * min(length(v), 9.0) * dt * 1.45 * swirl;
+  gl_FragColor = vec4(v / max(1.0, length(v) / pace), 0.0, cut);
 }
 `;
 
@@ -115,14 +126,14 @@ void main() {
   vec2 v = cell.xy;
   vec4 old = vec4(0.0);
   if (!reset) old = textureLod(parcels, backtrace(v + vec2(1.3, 0.0)), 0.0);
-  float weight = max(old.b * exp(-0.6 * dt), smoothstep(0.8, 9.0, length(v)));
+  float weight = max(old.b * exp(-0.6 * dt), smoothstep(0.057, 0.643, length(v) / pace));
   float carry = min(1.0, old.b / max(weight, 0.001));
   vec2 travel = old.xy * carry + v * dt;
   float perCell = 0.5 / (texel.y * size.y);
   float compression = (l.x - r.x + b.y - t.y) * perCell;
   float spin = abs(r.y - l.y - t.x + b.x) * perCell;
   float density = old.a * exp(-0.62 * dt) + cell.w
-                + dt * (compression * 1.1 + 0.1 * clamp(spin - 0.5, 0.0, 6.0));
+                + dt * (compression * 1.1 + 0.1 * swirl * clamp(spin - 0.5, 0.0, 6.0));
   gl_FragColor = vec4(travel, weight, clamp(density, -0.6, 0.45));
 }
 `;
@@ -151,6 +162,9 @@ export function createFluidField(renderer: THREE.WebGLRenderer, plane: FluidPlan
     stroke: { value: new THREE.Vector2() },
     strokeWidth: { value: plane.stroke },
     force: { value: 0 },
+    swirl: { value: plane.swirl },
+    drag: { value: plane.drag },
+    pace: { value: plane.pace },
     dt: { value: 0 },
     clock: { value: 0 },
     reset: { value: true },
@@ -195,7 +209,7 @@ export function createFluidField(renderer: THREE.WebGLRenderer, plane: FluidPlan
     if (moving) stroke.value.set(nextX - cursor.value.x, nextY - cursor.value.y);
     else stroke.value.set(0, 0);
     cursor.value.set(nextX, nextY);
-    uniforms.force.value = force;
+    uniforms.force.value = force * plane.push;
   }
 
   // Advance the air and return its map, or null once it has settled.

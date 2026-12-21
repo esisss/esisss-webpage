@@ -6,8 +6,16 @@ import { lakeLevel } from "./lakeSurface";
 
 // Two sheets of air share the cursor. One lies on the lake along world X and
 // Z, the other stands among the banks of the far shore along world X and Y.
-const lakeAir: FluidPlane = { x: -55, y: 38, width: 100, height: 74, stroke: 1.15 };
-const bankAir: FluidPlane = { x: -76, y: lakeLevel, width: 144, height: 36, stroke: 1.25 };
+// The mist on the water is heavy and rolls like a fluid. The banks are light:
+// they only give way to a wide, soft breath that never curls or leaves a rim.
+const lakeAir: FluidPlane = {
+  x: -55, y: 38, width: 100, height: 74,
+  stroke: 1.15, push: 1, swirl: 1, drag: 1.05, pace: 14,
+};
+const bankAir: FluidPlane = {
+  x: -76, y: lakeLevel, width: 144, height: 36,
+  stroke: 4.2, push: 0.1, swirl: 0.08, drag: 1.5, pace: 4,
+};
 const bankDepth = 52;
 
 const sample = (name: string, map: string, { x, y, width, height }: FluidPlane, edge: string) => `
