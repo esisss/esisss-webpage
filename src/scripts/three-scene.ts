@@ -268,6 +268,7 @@ if (canvas) {
 			size.renderHeight,
 			size.pixelRatio,
 		);
+		mistPass.setMinPixels(size.mistPixels);
 		composer.setSize(size.renderWidth, size.renderHeight);
 		lake.setReflectionQuality(
 			size.mirrorWidth,
@@ -277,8 +278,10 @@ if (canvas) {
 		atmosphere.setWindSize(size.windSize);
 	};
 
-	// 3. Post-Processing Pipeline
-	const { composer } = setupComposer(renderer, scene, camera);
+	// 3. Atmosphere (global fog + mist banks) and Post-Processing Pipeline
+	const atmosphere = createAtmosphere(scene, renderer);
+	scene.add(atmosphere.mirrorGroup);
+	const { composer, mistPass } = setupComposer(renderer, scene, camera, atmosphere);
 
 	let pointerInitialized = false;
 
@@ -307,12 +310,6 @@ if (canvas) {
 	// Sky Layer
 	const sky = createSky();
 	scene.add(sky);
-
-	// Atmosphere Layer (Global Fog + Mist Planes)
-	const atmosphere = createAtmosphere(scene, renderer);
-	const { mistGroup } = atmosphere;
-
-	scene.add(mistGroup);
 
 	// Lake Foreground (procedural water shader)
 	const lake = createLake();
@@ -509,7 +506,7 @@ if (canvas) {
 
 		// Boat idle motion
 		if (boatController) {
-			boatController.update();
+			boatController.update(atmosphere.lampVeil(camera));
 			lake.setBoat(boatController);
 		}
 

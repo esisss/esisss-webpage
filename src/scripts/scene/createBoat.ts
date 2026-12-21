@@ -7,6 +7,7 @@ import lampUrl from "../../assets/3D/lamp.glb?url";
 
 import { applyMoonRim } from "./applyMoonRim";
 import { createHullProfile } from "./createHullProfile";
+import { glowLayer } from "./renderLayers";
 
 const LAMP_SCALE = 0.7;
 // Bottom of the lamp model in lamp-anchor space, and where it rests on the
@@ -18,7 +19,7 @@ export interface BoatController {
 	hullProfile: THREE.DataTexture;
 	boatGroup: THREE.Group;
 	fireLight: THREE.PointLight;
-	update: () => void;
+	update: (veil?: number) => void;
 }
 
 function createGlowTexture() {
@@ -184,6 +185,9 @@ export async function createBoat(
 	coreGlowSprite.scale.set(1.15, 1.15, 1);
 	coreGlowSprite.renderOrder = 91;
 	lampAnchor.add(coreGlowSprite);
+	for (const glow of [bulbMesh, glowSprite, coreGlowSprite]) {
+		glow.layers.set(glowLayer);
+	}
 
 	const basePosition = boatGroup.position.clone();
 	const baseRotation = boatGroup.rotation.clone();
@@ -266,7 +270,7 @@ export async function createBoat(
 		repeat: Number.POSITIVE_INFINITY,
 	});
 
-	const update = () => {
+	const update = (veil = 0) => {
 		boatGroup.position.x = basePosition.x + swayX.get();
 		boatGroup.position.z = basePosition.z + surgeZ.get();
 		boatGroup.position.y = basePosition.y + bobY.get();
@@ -279,16 +283,20 @@ export async function createBoat(
 
 		fireLight.intensity = fireIntensityMV.get();
 		fireLight.color.copy(fireTemp);
+		// Mist in front absorbs the flame and spreads what is left of its halo.
+		const clear = 1 - veil * 0.85;
+		const halo = 1 - veil * 0.35;
 		bulbMaterial.color.copy(fireTemp);
-		bulbMaterial.opacity = 0.7 + glowOpacityMV.get() * 0.2;
+		bulbMaterial.opacity = (0.7 + glowOpacityMV.get() * 0.2) * clear;
 
 		glowMaterial.color.copy(fireTemp);
-		glowMaterial.opacity = glowOpacityMV.get();
+		glowMaterial.opacity = glowOpacityMV.get() * halo;
 		const glowScale = glowScaleMV.get();
-		glowSprite.scale.set(glowScale, glowScale, 1);
+		const haloScale = glowScale * (1 + veil * 0.6);
+		glowSprite.scale.set(haloScale, haloScale, 1);
 
 		coreGlowMaterial.color.copy(fireTemp);
-		coreGlowMaterial.opacity = glowOpacityMV.get() * 0.72;
+		coreGlowMaterial.opacity = glowOpacityMV.get() * 0.72 * clear;
 		const coreScale = glowScale * 0.54;
 		coreGlowSprite.scale.set(coreScale, coreScale, 1);
 	};

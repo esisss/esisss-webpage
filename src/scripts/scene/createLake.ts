@@ -4,6 +4,7 @@ import { Reflector } from "three/addons/objects/Reflector.js";
 import type { BoatController } from "./createBoat";
 import { moonlight, moonPosition } from "./createSky";
 import { lakeLevel, swellShader } from "./lakeSurface";
+import { glowLayer, mirrorMistLayer } from "./renderLayers";
 
 const contactShader = `
 uniform sampler2D hullProfile;
@@ -222,6 +223,8 @@ export function createLake() {
   lake.rotation.x = -Math.PI / 2;
   lake.position.y = lakeLevel;
   lakeGroup.add(lake);
+  lake.camera.layers.enable(glowLayer);
+  lake.camera.layers.enable(mirrorMistLayer);
 
   // Reuse the previous planar image between captures. The lake shader still
   // animates its waves, contact and moving highlights on every display frame.

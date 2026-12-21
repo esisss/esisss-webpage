@@ -1,5 +1,7 @@
 import * as THREE from "three";
 
+import { glowLayer } from "./renderLayers";
+
 export interface MedievalWindowOptions {
 	width?: number;
 	height?: number;
@@ -196,6 +198,10 @@ export function createMedievalWindow(
 	windowGroup.traverse((child) => {
 		if (child instanceof THREE.Mesh || child instanceof THREE.Sprite) {
 			child.renderOrder = 30;
+			// The additive halos shine through the mist, the opening does not.
+			if (child.material.blending === THREE.AdditiveBlending) {
+				child.layers.set(glowLayer);
+			}
 		}
 	});
 

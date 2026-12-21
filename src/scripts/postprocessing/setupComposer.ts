@@ -1,10 +1,14 @@
 import * as THREE from "three";
 import { EffectComposer, RenderPass, ShaderPass } from "three-stdlib";
 
+import type { SceneDepth } from "../scene/sceneDepth";
+import { MistPass } from "./createMistPass";
+
 export function setupComposer(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
+  mist: { mistScene: THREE.Scene; depth: SceneDepth },
 ) {
   // Config renderer encoding & tonemapping for cinematic feel
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -12,13 +16,23 @@ export function setupComposer(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
 
   // Set up composer
-  const composer = new EffectComposer(renderer);
+  const { width, height } = renderer.getSize(new THREE.Vector2());
+  const composer = new EffectComposer(
+    renderer,
+    new THREE.WebGLRenderTarget(width, height, {
+      depthTexture: new THREE.DepthTexture(width, height),
+    }),
+  );
 
   // 1. Render Pass
   const renderPass = new RenderPass(scene, camera);
   composer.addPass(renderPass);
 
-  // 2. Simple Vignette Pass
+  // 2. Mist, then the glows that shine through it
+  const mistPass = new MistPass(renderer, scene, mist.mistScene, camera, mist.depth);
+  composer.addPass(mistPass);
+
+  // 3. Simple Vignette Pass
   const VignetteShader = {
     uniforms: {
       tDiffuse: { value: null },
@@ -52,5 +66,5 @@ export function setupComposer(
   const vignettePass = new ShaderPass(VignetteShader);
   composer.addPass(vignettePass);
 
-  return { composer };
+  return { composer, mistPass };
 }
