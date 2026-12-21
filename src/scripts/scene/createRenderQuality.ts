@@ -7,6 +7,7 @@ const levels = [
     reflectionHz: 0,
     windSize: 160,
     mistPixels: 240_000,
+    samples: 4,
   },
   {
     maxDpr: 1,
@@ -15,6 +16,7 @@ const levels = [
     reflectionHz: 30,
     windSize: 120,
     mistPixels: 180_000,
+    samples: 2,
   },
   {
     maxDpr: 1,
@@ -23,6 +25,7 @@ const levels = [
     reflectionHz: 20,
     windSize: 88,
     mistPixels: 90_000,
+    samples: 0,
   },
 ];
 
@@ -60,8 +63,15 @@ export function createRenderQuality(coarsePointer: boolean) {
       best = baseline;
       elapsed = frames = slowWindows = fastWindows = 0;
     }
-    const { maxDpr, scale, pixelBudget, reflectionHz, windSize, mistPixels } =
-      levels[level];
+    const {
+      maxDpr,
+      scale,
+      pixelBudget,
+      reflectionHz,
+      windSize,
+      mistPixels,
+      samples,
+    } = levels[level];
     const ratio = Math.min(scale, Math.sqrt(pixelBudget / (width * height)));
     const renderWidth = Math.max(1, Math.round(width * ratio));
     const renderHeight = Math.max(1, Math.round(height * ratio));
@@ -77,6 +87,7 @@ export function createRenderQuality(coarsePointer: boolean) {
       reflectionHz,
       windSize,
       mistPixels,
+      samples,
     };
   }
 

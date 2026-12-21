@@ -66,5 +66,14 @@ export function setupComposer(
   const vignettePass = new ShaderPass(VignetteShader);
   composer.addPass(vignettePass);
 
-  return { composer, mistPass };
+  // Only the buffer the scene is drawn into needs smooth edges. With two
+  // swapping passes, that is always the composer's first read buffer.
+  const sceneBuffer = composer.readBuffer;
+  function setSamples(samples: number) {
+    if (sceneBuffer.samples === samples) return;
+    sceneBuffer.samples = samples;
+    sceneBuffer.dispose();
+  }
+
+  return { composer, mistPass, setSamples };
 }

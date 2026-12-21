@@ -269,6 +269,7 @@ if (canvas) {
 			size.pixelRatio,
 		);
 		mistPass.setMinPixels(size.mistPixels);
+		setSamples(size.samples);
 		composer.setSize(size.renderWidth, size.renderHeight);
 		lake.setReflectionQuality(
 			size.mirrorWidth,
@@ -281,7 +282,13 @@ if (canvas) {
 	// 3. Atmosphere (global fog + mist banks) and Post-Processing Pipeline
 	const atmosphere = createAtmosphere(scene, renderer);
 	scene.add(atmosphere.mirrorGroup);
-	const { composer, mistPass } = setupComposer(renderer, scene, camera, atmosphere);
+	const { composer, mistPass, setSamples } = setupComposer(
+		renderer,
+		scene,
+		camera,
+		atmosphere,
+	);
+
 
 	let pointerInitialized = false;
 
