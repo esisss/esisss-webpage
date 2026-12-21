@@ -21,6 +21,11 @@ export function createMistSettings() {
     eddyHeight: 6,
     airWake: 0.9,
 
+    // Mist crossing behind the castle. Altitude scales its height.
+    highMist: 1,
+    highAltitude: 1,
+    highSpeed: 1,
+
     // Banks standing over the lake, and the light all the mist receives.
     banks: 1,
     passing: 1,

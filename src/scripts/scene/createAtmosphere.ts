@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 import type { PointerPosition } from "../parallax/pointer";
 
+import { createHighMist } from "./createHighMist";
 import { createMistNoise, mistNoise } from "./createMistNoise";
 import { bankWind, createMistWind, mistWind } from "./createMistWind";
 import { createSurfaceMist } from "./createSurfaceMist";
@@ -461,6 +462,8 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
   };
   const surfaceMist = createSurfaceMist(shared.grain, shared.windMap, lighting, depth);
   mistScene.add(surfaceMist.group);
+  const highMist = createHighMist(shared.grain, lighting, depth);
+  mistScene.add(highMist.group);
   const layers = [
     // Keep the entire fort behind this bank to avoid slicing its front tower.
     { z: -145, y: 49, height: 195, strength: 0.42, speed: 0.035 },
@@ -601,6 +604,7 @@ export function createAtmosphere(scene: THREE.Scene, renderer: THREE.WebGLRender
       shared.warmth.value = 0;
     }
 
+    highMist.update(delta * settings.speed, settings);
     wind.update(delta, camera, pointer);
     // Still air has no eddies to climb through.
     shared.plumes.value = shared.windMap.value ? plumeSteps : 0;
