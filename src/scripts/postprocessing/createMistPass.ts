@@ -12,14 +12,14 @@ uniform sampler2D sceneColor;
 uniform sampler2D mistMap;
 uniform vec2 mistSize;
 
-void main() {
-  ivec2 pixel = ivec2(gl_FragCoord.xy);
-  vec4 color = texelFetch(sceneColor, pixel, 0);
-  float depth = texelFetch(sceneDepth, pixel, 0).r;
-  float here = viewDistance(depth);
+float neighbor(ivec2 pixel, ivec2 offset) {
+  ivec2 last = textureSize(sceneDepth, 0) - 1;
+  return viewDistance(texelFetch(sceneDepth, clamp(pixel + offset, ivec2(0), last), 0).r);
+}
 
-  // Weight the four nearest mist pixels by how well their depth matches,
-  // so the banks behind the boat never bleed over its silhouette.
+// Weight the four nearest mist pixels by how well their depth matches,
+// so the banks behind the boat never bleed over its silhouette.
+vec4 mistAt(float here) {
   vec2 cell = gl_FragCoord.xy / depthScale - 0.5;
   vec2 f = fract(cell);
   vec2 origin = floor(cell) + 0.5;
@@ -35,7 +35,29 @@ void main() {
     mist += weight * texelFetch(mistMap, ivec2(center), 0);
     total += weight;
   }
-  mist /= total;
+  return mist / total;
+}
+
+void main() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  vec4 color = texelFetch(sceneColor, pixel, 0);
+  float depth = texelFetch(sceneDepth, pixel, 0).r;
+  float here = viewDistance(depth);
+
+  // A smoothed silhouette mixes two surfaces but keeps the depth of only one.
+  // Veil it with the mist of both, or it breaks up into dots.
+  vec4 around = vec4(neighbor(pixel, ivec2(1, 0)), neighbor(pixel, ivec2(-1, 0)),
+                     neighbor(pixel, ivec2(0, 1)), neighbor(pixel, ivec2(0, -1)));
+  float front = min(here, min(min(around.x, around.y), min(around.z, around.w)));
+  float back = max(here, max(max(around.x, around.y), max(around.z, around.w)));
+  vec4 mist;
+  if (back > front * 1.12) {
+    float middle = sqrt(front * back);
+    float cover = (2.0 * step(here, middle) + dot(step(around, vec4(middle)), vec4(1.0))) / 6.0;
+    mist = mix(mistAt(back), mistAt(front), cover);
+  } else {
+    mist = mistAt(here);
+  }
 
   // Break up the bands that slow dark gradients leave in an 8-bit target.
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
