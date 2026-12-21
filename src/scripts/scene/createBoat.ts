@@ -51,6 +51,16 @@ async function loadLampModel(loader: GLTFLoader) {
 	try {
 		const gltf = await loader.loadAsync(lampUrl);
 		const lampModel = gltf.scene;
+		// Transmissive glass makes three.js draw the scene, and the lake mirror
+		// inside it, a second time. Plain blending looks the same at this size.
+		lampModel.traverse((child) => {
+			if (!(child instanceof THREE.Mesh)) return;
+			const glass = child.material;
+			if (glass instanceof THREE.MeshPhysicalMaterial && glass.transmission > 0) {
+				glass.opacity *= 1 - glass.transmission * 0.6;
+				glass.transmission = 0;
+			}
+		});
 
 		const maxSide = 5;
 		const initialBounds = new THREE.Box3().setFromObject(lampModel);
