@@ -1,86 +1,17 @@
 ---
 import ThreeScene from "../../components/ThreeScene.astro";
 import Layout from "../../layouts/Layout.astro";
-import AboutSection from "../../components/AboutSection.astro";
-import SkillsSection from "../../components/SkillsSection.astro";
-import CareerSection from "../../components/CareerSection.astro";
-import ContactSection from "../../components/ContactSection.astro";
-import SiteHeader from "../../components/SiteHeader.astro";
-import { PortfolioFlipCard } from "../../components/PortfolioFlipCard";
-import HeroPresentation from "../../components/HeroPresentation.astro";
-import RpgExperienceSection from "../../components/RpgExperienceSection";
-import portrait from "../../assets/images/portrait.jpeg?url";
 import "../../styles/globals.css";
 import type { GetStaticPaths } from "astro";
-import { createI18n } from "../../i18n/utils";
-import { defaultLocale, isLocale, type Locale } from "../../i18n/ui";
 
-export const getStaticPaths = (() => {
-	return [
-        { params: { lang: "en" } },
-        { params: { lang: "es" } },
-    ];
-}) satisfies GetStaticPaths;
-const { lang } = Astro.params;
-const locale = isLocale(lang ?? "") ? lang : defaultLocale;
-const { t } = createI18n(locale as Locale);
-
+export const getStaticPaths = (() => [
+    { params: { lang: "en" } },
+    { params: { lang: "es" } },
+]) satisfies GetStaticPaths;
 ---
 
 <Layout>
-    <div class="relative min-h-screen bg-black text-white">
-        <SiteHeader lang={locale as Locale} t={t} />
-
-        <div
-            id="scene-loader"
-            class="fixed inset-0 z-30 flex items-center justify-center bg-black"
-        >
-            <div class="w-[min(24rem,80vw)]" aria-live="polite" aria-label="Loading scene">
-                <p class="mb-3 text-center text-xs font-semibold tracking-[0.24em] text-white/85 sm:text-sm">
-                    {t("loader.label")} <span id="scene-loader-percent">0</span>%
-                </p>
-                <div class="h-2.5 overflow-hidden rounded-full border border-white/20 bg-slate-900/80">
-                    <div
-                        id="scene-loader-bar"
-                        class="h-full w-0 rounded-full bg-linear-to-r from-[var(--theme-accent-500)] via-[var(--theme-accent-300)] to-[var(--theme-accent-400)]"
-                    ></div>
-                </div>
-            </div>
-        </div>
-
-        <div class="fixed inset-x-0 top-0 z-0 h-dvh overflow-hidden">
-            <ThreeScene />
-            <div id="scene-blur-overlay" class="scene-blur-overlay"></div>
-        </div>
-
-        <main class="relative z-10 w-full">
-		<HeroPresentation lang={locale} />
-		<section class="relative h-auto">
-			<div aria-hidden="true" class="pointer-events-none absolute inset-0">
-				<!-- <div class="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(0,0,0,0.2),rgba(0,0,0,0.14)_45%,rgba(0,0,0,0.08))]"></div> -->
-				<div class="absolute inset-0 bg-[radial-gradient(90%_50%_at_50%_0%,rgba(245,158,11,0.13),transparent_70%)]"></div>
-				<!-- <div class="absolute inset-0 bg-[linear-gradient(to_bottom,transparent_0%,transparent_78%,rgb(var(--theme-accent-rgb)/0.08)_100%)]"></div> -->
-			</div>
-
-			<div class="relative z-10 grid h-auto grid-cols-4">
-				<div class="hidden h-auto md:col-start-1 md:col-end-3 md:block pt-50 pb-50">
-					<PortfolioFlipCard client:only="react" portrait={portrait} />
-				</div>
-				<div class="col-start-1 col-end-5 md:col-start-3 md:col-end-5">
-                    <AboutSection t={t} />
-                    <CareerSection t={t} lang={locale} />
-                    <SkillsSection t={t}/>
-                    <ContactSection t={t}/>
-                </div>
-            </div>
-        </section>
-            <RpgExperienceSection client:only="react" locale={locale as Locale} />
-        </main>
-    </div>
-
-    <script>
-        import { initSceneLoader } from "../../scripts/loading";
-
-        initSceneLoader();
-    </script>
+    <main class="fixed inset-0 overflow-hidden bg-black">
+        <ThreeScene />
+    </main>
 </Layout>
