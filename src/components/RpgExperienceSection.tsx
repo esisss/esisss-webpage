@@ -2,6 +2,7 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import type { Locale } from "../i18n/ui";
 import { useI18n } from "../i18n/useI18n";
+import { createLakeAudio } from "../scripts/scene/createLakeAudio";
 import RpgChat from "./RpgChat";
 
 interface RpgExperienceSectionProps {
@@ -89,7 +90,36 @@ export default function RpgExperienceSection({
 		};
 	}, []);
 
+	const audioRef = useRef<ReturnType<typeof createLakeAudio> | null>(null);
+	const [soundOn, setSoundOn] = useState(false);
+	const canShowChat = isStarted && isNearPageBottom;
+
+	const enableSound = () => {
+		try {
+			audioRef.current ??= createLakeAudio(new AudioContext());
+			audioRef.current.setActive(true);
+			setSoundOn(true);
+		} catch (error) {
+			console.warn("Lake audio unavailable", error);
+		}
+	};
+
+	useEffect(() => {
+		const sync = () => {
+			audioRef.current?.setActive(soundOn && canShowChat && !document.hidden);
+		};
+		sync();
+		document.addEventListener("visibilitychange", sync);
+		return () => document.removeEventListener("visibilitychange", sync);
+	}, [canShowChat, soundOn]);
+
+	useEffect(() => () => {
+		audioRef.current?.dispose();
+		audioRef.current = null;
+	}, []);
+
 	const startRpg = () => {
+		if (window.localStorage.getItem("lake-muted") !== "1") enableSound();
 		window.sessionStorage.setItem(RPG_ENABLED_STORAGE_KEY, "1");
 		setIsSectionVisible(true);
 		setIsStarted(true);
@@ -98,7 +128,6 @@ export default function RpgExperienceSection({
 	};
 
 	const shouldRenderStage = isSectionVisible || isStarted;
-	const canShowChat = isStarted && isNearPageBottom;
 	const canShowGate = !isStarted;
 
 	// Rotating a phone can temporarily move the section outside the viewport.
@@ -115,6 +144,25 @@ export default function RpgExperienceSection({
 		>
 			<div className="h-dvh w-full">
 				<div className="relative isolate h-full w-full overflow-hidden">
+					{canShowChat && (
+						<button
+							type="button"
+							aria-label={t("rpg.sound") as string}
+							aria-pressed={soundOn}
+							title={t("rpg.sound") as string}
+							className="absolute top-16 left-3 z-30 grid size-11 place-items-center rounded-full border border-white/15 bg-black/25 text-white/75 transition-colors hover:text-white sm:left-7"
+							onClick={() => {
+								if (soundOn) setSoundOn(false);
+								else enableSound();
+								window.localStorage.setItem("lake-muted", soundOn ? "1" : "0");
+							}}
+						>
+							<svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+								<path d="M3 9h4l5-4v14l-5-4H3z" />
+								<path d={soundOn ? "M16 8q4 4 0 8M19 5q7 7 0 14" : "M16 9l6 6m0-6-6 6"} />
+							</svg>
+						</button>
+					)}
 					{shouldRenderStage ? (
 						<>
 							<motion.div

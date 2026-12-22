@@ -24,6 +24,7 @@
 	"gate.title": "How do you want to explore this portfolio?",
 	"gate.subtitle": "Keep scrolling for the classic portfolio sections, or start the interactive RPG scene with Ralof.",
 	"gate.classicCta": "Continue with classic portfolio",
+	"rpg.sound": "Music, lake sounds and Ralof’s voice",
 	"gate.rpgCta": "Start interactive RPG experience",
 	"rpg": {
 		"mobileHint": "Tap to continue",

@@ -2,6 +2,7 @@ import * as THREE from "three";
 
 import type { PointerPosition } from "../parallax/pointer";
 import { createFluidField, type FluidPlane } from "./createFluidField";
+import { soundMistStroke } from "./createLakeAudio";
 import { lakeLevel } from "./lakeSurface";
 
 // Two sheets of air share the cursor. One lies on the lake along world X and
@@ -127,7 +128,15 @@ export function createMistWind(renderer: THREE.WebGLRenderer) {
     hitDepth(bankDepth);
     const inSky = THREE.MathUtils.smoothstep(hit.y, 13, 23);
     const height = Math.max(hit.y, lakeLevel + 1);
-    bankFluid.drag(hit.x, height, (1 - onLake) * (1 - inSky), moving);
+    const onBank = (1 - onLake) * (1 - inSky);
+    bankFluid.drag(hit.x, height, onBank, moving);
+
+    if (moving) {
+      const speed = Math.hypot(velocity.x * camera.aspect, velocity.y);
+      const strength = THREE.MathUtils.smoothstep(speed, 0.10, 1.25);
+      const brush = strength * (onLake + 0.35 * onBank);
+      if (brush > 0.005) soundMistStroke(ndc.x, brush);
+    }
   }
 
   function update(

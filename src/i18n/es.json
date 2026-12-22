@@ -24,6 +24,7 @@
 	"gate.title": "¿Cómo quieres explorar este portafolio?",
 	"gate.subtitle": "Sigue haciendo scroll para ver el portafolio clásico, o inicia la experiencia RPG interactiva con Ralof.",
 	"gate.classicCta": "Continuar con portafolio clásico",
+	"rpg.sound": "Música, sonidos del lago y voz de Ralof",
 	"gate.rpgCta": "Iniciar experiencia RPG interactiva",
 	"rpg": {
 		"mobileHint": "Toca la pantalla para continuar",
